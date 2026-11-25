@@ -1493,7 +1493,6 @@ if(st!=null){
 }
 
     const nr=getNationalRankCache(id,r.stroke,r.distance,r.course,2026);
-    const nrText=rankingStatusText(nr);
     return `
       <div class="row">
         <div class="best-stroke-info">
@@ -1502,9 +1501,8 @@ if(st!=null){
           <div><b>${r.stroke} ${r.distance}m</b><br>
           <span class="muted">${r.course}</span><br>
           <span class="muted">${joText}</span><br>
-          <span id="${rankBadgeId(id,r.stroke,r.distance,r.course)}" class="${nr&&nr.found?'badge':'muted'}">${nrText}</span>
+          ${nr?.found?`<span class="muted small">旧データ · ${rankingStatusText(nr)}</span>`: ''}
           ${goalProgressMarkup(id,r.stroke,r.distance,r.course,s)}
-          <button type="button" class="small" style="margin-top:6px" onclick='refreshOneRanking(${JSON.stringify(id)},${JSON.stringify(r.stroke)},${Number(r.distance)},${JSON.stringify(r.course)})'>🔄 この種目の順位を取得</button>
           </div>
         </div>
         <div style="text-align:right">
@@ -1628,17 +1626,16 @@ let trendOptions=trendKeys.map(key=>{
       </div>
       ${jasfAthleteUrl(p)?`
       <details class="player-more-actions">
-        <summary>⚙️ その他の操作・ランキング更新</summary>
+        <summary>⚙️ その他の操作</summary>
         <div class="player-extra-buttons">
           <button class="secondary" onclick="window.open('${jasfAthleteUrl(p)}','_blank','noopener')">🇯🇵 公式記録を見る</button>
-          <button class="secondary" onclick="testPlayerJasfRanking('${p.id}')">🏆 同学年ランキングを更新</button>
           <button class="secondary" onclick="updateAllPlayersJasfLaps()">🏊 全選手のラップを更新</button>
           <button class="secondary" onclick="cleanupJasfDuplicates('${p.id}')">🧹 重複した公式記録を整理</button>
         </div>
       </details>`:''}
 
       <div id="jasfLatestBox"></div>
-      <div id="playerJasfRankingBox" style="margin-bottom:12px"></div>
+      ${shareAdmin?'<div class="card" id="adminRanking"></div>':''}
 
       <h3>🏆 種目別ベスト</h3>
 
@@ -1685,6 +1682,9 @@ let trendOptions=trendKeys.map(key=>{
     </div>
   `;
   
+  const rankingHost=$('#adminRanking');
+  if(rankingHost)mountAdminRanking(rankingHost,p,rs);
+
   setTimeout(() => {
   renderTrendChart(id);
   renderPlayerLapAnalysis(id);
@@ -1692,6 +1692,77 @@ let trendOptions=trendKeys.map(key=>{
 }, 0);
 }
  
+let adminRankingUiLoad;
+async function mountAdminRanking(host,player,playerRecords){
+  const epoch=authorizationEpoch;
+  const authorized=()=>Boolean(session&&shareAdmin&&epoch===authorizationEpoch);
+  if(!authorized())return;
+  if(!adminRankingUiLoad){
+    adminRankingUiLoad=new Promise((resolve,reject)=>{
+      const style=document.createElement('link');
+      const script=document.createElement('script');
+      style.rel='stylesheet';
+      style.href='admin-ranking.css?v=1';
+      script.src='admin-ranking.js?v=1';
+      script.onload=resolve;
+      script.onerror=()=>{
+        script.remove();
+        style.remove();
+        adminRankingUiLoad=null;
+        reject(Error('ランキング機能を読み込めませんでした。'));
+      };
+      document.head.append(style,script);
+    });
+  }
+  host.textContent='ランキング機能を読み込み中…';
+  try{
+    await adminRankingUiLoad;
+    if(!host.isConnected||!authorized())return;
+    const events=JASF_EVENTS.flatMap(event=>event.distances.map(distance=>({stroke:event.stroke,distance:distance.m})));
+    events.push({stroke:'個人メドレー',distance:100});
+    AdminRanking.mount(host,{
+      player,events,records:playerRecords,
+      athleteIds(swimmer){
+        const ids=parseAthleteIds([...(Array.isArray(swimmer.athlete_ids)?swimmer.athlete_ids:[]),swimmer.athlete_id,swimmer.jasf_athlete_id].join(' '));
+        return [...ids,...ids.flatMap(id=>jasfMatchingConfig?.JASF_PROFILE_TO_RANKING_CODES?.[id]||[])].map(String);
+      },
+      authorize:authorized,
+      loadRoster:()=>fetchAllRows('swimmers',q=>q.order('id')),
+      async read(key){
+        const {data,error}=await sb.from('swimmer_admin_rankings').select('*').match(key).maybeSingle();
+        if(error)throw error;
+        return data;
+      },
+      async save(patch){
+        const {data,error}=await sb.rpc('save_swimmer_admin_ranking',{p_entry:patch});
+        if(error)throw error;
+        return data;
+      },
+      async recognize(file){
+        let timeout;
+        let rejectWorker;
+        const failure=new Promise((_,reject)=>{
+          rejectWorker=reject;
+          timeout=setTimeout(()=>reject(Error('画像の読み取りがタイムアウトしました。')),90000);
+        });
+        try{
+          const result=await Promise.race([
+            ensureTesseract().then(()=>Tesseract.recognize(file,'jpn+eng',{
+              errorHandler:error=>rejectWorker(Error(String(error)))
+            })),
+            failure
+          ]);
+          return result.data.text;
+        }finally{
+          clearTimeout(timeout);
+        }
+      }
+    });
+  }catch(error){
+    if(host.isConnected&&authorized())host.textContent='ランキング機能を読み込めませんでした。選手詳細を開き直してください。';
+  }
+}
+
   function swimFiscalYear(dateValue){
   const m=String(dateValue||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if(!m)return null;
