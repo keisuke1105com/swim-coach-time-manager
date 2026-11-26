@@ -1,0 +1,45 @@
+管理用ランキング リリース作業手順
+実行条件は、実画像OCR、検証用Supabase、Apple実機の確認とユーザー承認の完了です。
+
+事前確認
+1. 対象リポジトリ、対象コミット、現在の本番デプロイID、Supabaseプロジェクトを記録します。
+2. 検証用Supabaseで、本番と同じ前提の public.swimmers、public.is_swim_share_admin()、
+   旧ランキングキャッシュを用意し、対象マイグレーションと権限を確認します。
+   管理者・承認コーチ・未承認ユーザー・匿名のアカウントを合成データで検証します。
+3. 本番の既存管理者用バックアップと、利用可能なDBバックアップを取得し、安全な保管先を記録します。
+   管理者用JSONの復元はアプリからは実行できません。復旧経路は事前に別環境で確認します。
+4. 本番のSQL Editorを使う場合は、対象プロジェクトを確認し、まず下記の参照SQLだけを実行します。
+
+select to_regclass('public.swimmers') as swimmers,
+       to_regprocedure('public.is_swim_share_admin()') as admin_check,
+       to_regclass('public.swimmer_ranking_share_cache') as legacy_cache,
+       to_regclass('public.swimmer_admin_rankings') as new_rankings,
+       to_regprocedure('public.save_swimmer_admin_ranking(jsonb)') as new_rpc;
+
+swimmers、admin_check、legacy_cacheの存在を確認します。
+新テーブルまたは新RPCがすでに存在する場合は、適用履歴と定義を照合してから判断します。
+
+SQL適用
+5. 承認済みコミットの supabase/migrations/20261125063347_admin_swimmer_rankings.sql を、
+   チームで管理しているマイグレーション手順で対象環境に1回適用します。
+   SQL Editorで適用する運用の場合はファイル全体を単一実行し、履歴管理側と二重適用しないよう適用記録を残します。
+   SQLはトランザクション内で新テーブル、新RPC、権限を追加します。旧テーブルの更新やデータ移行はありません。
+6. 上の参照SQLを再実行し、新テーブルとRPCの存在を確認します。
+   RLSの有効化、RPCのSECURITY INVOKER、匿名の権限拒否を参照SQLで確認します。
+
+select relrowsecurity from pg_class where oid = 'public.swimmer_admin_rankings'::regclass;
+select prosecdef from pg_proc where oid = 'public.save_swimmer_admin_ranking(jsonb)'::regprocedure;
+select has_table_privilege('anon','public.swimmer_admin_rankings','SELECT') as anon_read,
+       has_function_privilege('anon','public.save_swimmer_admin_ranking(jsonb)','EXECUTE') as anon_save;
+
+期待値は順に true、false、false / false です。
+7. アプリを承認済みコミットから公開し、管理者の表示、コーチの拒否、旧ランキングおよび
+   QR公開ページを確認します。本番選手データを使った試験書き込みは避けます。
+   移行後の管理者用バックアップに新旧のテーブルが含まれることを確認します。
+
+ロールバック
+8. SQL適用に失敗した場合は、アプリの公開を止め、トランザクションの終了状態とオブジェクトの存在を確認します。
+9. 公開後に問題が出た場合は、直前の正常なNetlifyデプロイを復元し、必要に応じてアプリ変更をrevertします。
+   新テーブル・RPC・データは保持できます。既存テーブルの復元や新テーブルのDROPを通常手順には含めません。
+10. 復元後、ログイン、選手詳細、旧ランキング、既存QR URLを確認します。
+    新テーブルへのアクセス自体に問題がある場合は別途、権限を停止する処置を承認してから実行します。
