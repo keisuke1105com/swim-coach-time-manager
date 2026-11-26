@@ -1,37 +1,9 @@
-const {PGlite}=require('@electric-sql/pglite');
+const {openRankingDatabase}=require('./admin-ranking-db-fixture.cjs');
 const assert=require('node:assert/strict');
-const {readFileSync}=require('node:fs');
 
 async function run(){
-  const db=new PGlite();
-  const swimmer='00000000-0000-0000-0000-000000000010';
-  const admin='00000000-0000-0000-0000-000000000001';
-  const coach='00000000-0000-0000-0000-000000000002';
+  const {db,swimmer,admin,coach}=await openRankingDatabase();
   try{
-    await db.exec(`
-      create role anon;
-      create role authenticated;
-      create role service_role;
-      create schema auth;
-      grant usage on schema auth to anon,authenticated,service_role;
-      create function auth.uid() returns uuid language sql stable as
-        'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
-      create function auth.role() returns text language sql stable as 'select current_user::text';
-      create table public.swimmers(id uuid primary key);
-      create table public.swim_share_admins(user_id uuid primary key);
-      create function public.is_swim_share_admin() returns boolean language sql stable security definer set search_path='' as
-        'select exists (select 1 from public.swim_share_admins where user_id=(select auth.uid()))';
-      insert into public.swimmers values ('${swimmer}');
-      insert into public.swim_share_admins values ('${admin}');
-      create table public.swimmer_ranking_share_cache(job_key text primary key, progress jsonb, updated_at timestamptz);
-      alter table public.swimmer_ranking_share_cache enable row level security;
-      grant select,insert,update on public.swimmer_ranking_share_cache to authenticated;
-      create policy legacy_admin on public.swimmer_ranking_share_cache to authenticated using (public.is_swim_share_admin());
-      insert into public.swimmer_ranking_share_cache values
-        ('same_grade_2026','{"rankingCache":{"nationalRank|synthetic":{"found":true,"gradeRank":9}}}',now());
-    `);
-    await db.exec(readFileSync('supabase/setup/weekly-ranking-cache.sql','utf8'));
-    await db.exec(readFileSync('supabase/migrations/20261125063347_admin_swimmer_rankings.sql','utf8'));
     const become=async(role,user='')=>{
       await db.exec('reset role');
       await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
@@ -58,6 +30,14 @@ async function run(){
     assert.equal(original.aqua_points,582);
     assert.deepEqual(await write(entry),original,'duplicate image does not change timestamp or create rows');
     const {yamanashi_school_rank,national_school_rank,national_rank,aqua_points,...keyAndTime}=entry;
+    await Promise.all([
+      write({...keyAndTime,national_rank:359}),
+      write({...keyAndTime,aqua_points:583})
+    ]);
+    const [merged]=await list();
+    assert.equal(merged.national_rank,359);
+    assert.equal(merged.aqua_points,583);
+    await write(entry);
     const corrected=await write({...keyAndTime,national_rank:357,aqua_points:null,source:'manual'});
     assert.equal(corrected.national_rank,357);
     assert.equal(corrected.aqua_points,aqua_points);

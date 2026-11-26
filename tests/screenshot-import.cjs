@@ -23,7 +23,7 @@ const syntheticRows=api.parse(syntheticOcr,[{id:'ocr',name:'テスト 選手'}],
 assert.equal(syntheticRows[0].playerId,'ocr');assert.equal(syntheticRows[0].time,'1:02.34');assert.equal(syntheticRows[0].lapText,'50m 30.12\n100m 1:02.34');
 // Production loadCloud normally reports failures in the UI. Saving a screenshot
 // must also receive that failure instead of treating it as an empty record set.
-const cloudContext={authorizationEpoch:0,PLAYERS:players,records:[{id:'keep'}],setStatus(){},fetchAllRows:async()=>{throw Error('read failed')}};
+const cloudContext={authorizationEpoch:0,PLAYERS:players,records:[{id:'keep'}],sb:{from:()=>({select:()=>({eq:()=>({single:async()=>({data:{config:{}}})})})})},setStatus(){},fetchAllRows:async()=>{throw Error('read failed')}};
 vm.createContext(cloudContext);
 vm.runInContext(html.slice(html.indexOf('async function loadCloud('),html.indexOf('\nasync function ',html.indexOf('async function loadCloud(')+1)),cloudContext);
 // All inline scripts must parse, including generated event-handler strings.

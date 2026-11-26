@@ -1,11 +1,11 @@
 // Scheduled server-side runner. Never print player data, upstream URLs or credentials.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ROOT=path.join(__dirname,'..');
-function appRankingContext(fetchPage){
+function appRankingContext(fetchPage,matchingConfig){
  const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
  const block=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a);if(a<0||b<0)throw Error('App ranking source changed');return html.slice(a,b)};
- const c=vm.createContext({setTimeout,clearTimeout,console:{warn(){}}});
- vm.runInContext(block('const JASF_ATHLETE_IDS=','function jasfAthleteId(player)')+block('const JASF_EVENTS=','async function fetchJasfRecord(')+block('function ageOnDate(','function joMeetInfo(')+block('function jasfEventCodes(','function escapeRankingError('),c);
+ const c=vm.createContext({jasfMatchingConfig:matchingConfig,setTimeout,clearTimeout,console:{warn(){}}});
+ vm.runInContext(block('function jasfAthleteIds(','function jasfAthleteId(player)')+block('const JASF_EVENTS=','async function fetchJasfRecord(')+block('function ageOnDate(','function joMeetInfo(')+block('function jasfEventCodes(','function escapeRankingError('),c);
  c.safeFetchJasfRankingPage=fetchPage;return c;
 }
 function tasksFor(players,records,context){
@@ -40,6 +40,8 @@ async function run(){
  const all=async(table,query)=>{const result=[];for(let offset=0;;offset+=1000){const page=await api(`${table}?${query}&limit=1000&offset=${offset}`);result.push(...page);if(page.length<1000)return result;}};
  const players=await all('swimmers','select=id,name,birth_date,gender,athlete_id,athlete_ids&active=eq.true&order=id');
  const records=await all('swim_records','select=swimmer_id,stroke,distance,course,time_seconds&order=id');
+ const config=(await api('swim_jasf_matching_config?select=config&id=eq.1'))[0]?.config;
+ if(!config||typeof config!=='object'||Array.isArray(config))throw Error('Ranking identity configuration unavailable');
  const saved=(await api('swimmer_ranking_share_cache?select=progress&job_key=eq.same_grade_2026'))[0]?.progress||{};
  let requests=0,lastRequest=0,halt=false,lastError=null,stopReason=null;
  const fetchPage=async(p,stroke,distance,course,year,schoolClass,grade,name,page)=>{
@@ -53,7 +55,7 @@ async function run(){
   if(!r.ok||!json.success){lastError='ranking_server_request_failed';throw Error(lastError);}
   const rows=json.data;if(!Array.isArray(rows))throw Error('Unexpected official source response');return rows;
  };
- const context=appRankingContext(fetchPage),allTasks=tasksFor(players,records,context),byId=new Map(players.map(p=>[String(p.id),p]));
+ const context=appRankingContext(fetchPage,config),allTasks=tasksFor(players,records,context),byId=new Map(players.map(p=>[String(p.id),p]));
  const previous=saved.weeklyRanking;
  if(retry&&(!previous?.pending?.length)){console.log('No pending weekly events');return;}
  let tasks=retry?retryTasks(allTasks,previous):allTasks;

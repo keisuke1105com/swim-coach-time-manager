@@ -44,6 +44,12 @@ function stub(){
   const keyFields=['swimmer_id','stroke','distance','course','ranking_year','school_class'];
   const keyOf=entry=>Object.fromEntries(keyFields.map(key=>[key,entry[key]]));
   const response=data=>({data,error:null});
+  async function sharedRequest(method,entry){
+    const response=await fetch('/preview-rankings?role='+(state.guest?'guest':state.admin?'admin':'coach'),{
+      method,...(entry?{headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)}:{})
+    });
+    return response.json();
+  }
   function from(table){
     let key={};
     const rows=()=>{
@@ -52,16 +58,27 @@ function stub(){
       if(table==='swimmer_goals')return state.goals;
       if(table==='swim_jasf_matching_config')return [{config:{}}];
       if(table==='swimmer_admin_rankings')return state.rankings.filter(row=>match(row,key));
+      if(table==='swimmer_ranking_share_cache')return [{job_key:'same_grade_2026',progress:{rankingCache:{}}}].filter(row=>match(row,key));
       return [];
     };
     const query={
       select:()=>query, order:()=>query,
       eq(field,value){key[field]=value;return query;},
       match(value){key=value;return query;},
-      range:async(start,end)=>response(rows().slice(start,end+1)),
+      async range(start,end){
+        if(state.shared&&table==='swimmer_admin_rankings'){
+          const {data,error}=await sharedRequest('GET');
+          return error?{error}:{data:data.filter(row=>match(row,key)).slice(start,end+1),count:data.filter(row=>match(row,key)).length};
+        }
+        return {...response(rows().slice(start,end+1)),count:rows().length};
+      },
       single:async()=>response(rows()[0]||null),
       maybeSingle:async()=>{
         if(table==='swimmer_admin_rankings'&&state.failRead)throw Error('合成通信エラー');
+        if(state.shared&&table==='swimmer_admin_rankings'){
+          const {data,error}=await sharedRequest('GET');
+          return error?{error}:response(data.find(row=>match(row,key))||null);
+        }
         return response(rows()[0]||null);
       },
       then(resolve){resolve(response(rows()));}
@@ -81,6 +98,7 @@ function stub(){
         assertMock(name==='save_swimmer_admin_ranking');
         if(state.failWrite)return {error:Error('合成保存エラー')};
         const entry=payload.p_entry,key=keyOf(entry);
+        if(state.shared)return sharedRequest('POST',entry);
         state.writes.push(entry);
         const old=state.rankings.find(row=>match(row,key));
         const saved={...old,...entry,updated_at:'2026-11-25T02:00:00Z'};
@@ -102,10 +120,15 @@ function stub(){
   }
 }
 
-function serve({before,port=0}={}){
+function serve({before,port=0,host='127.0.0.1',shared}={}){
   const legacy=before?execFileSync('git',['show','d891f83:index.html'],{cwd:root,encoding:'utf8'}):null;
   const server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
+    if(shared&&!shared.authorized(req)){
+      res.writeHead(401,{'WWW-Authenticate':'Basic realm="Swim ranking test"'});
+      return res.end();
+    }
+    if(shared&&url.pathname==='/preview-rankings')return shared.handle(req,res,url);
     let relative=url.pathname==='/'?'index.html':url.pathname.slice(1);
     const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.jpg':'image/jpeg','.json':'application/json'};
     const send=(body,type)=>{res.setHeader('Content-Type',type);res.end(body);};
@@ -134,7 +157,7 @@ function serve({before,port=0}={}){
     if(relative==='config.js')return send('window.SUPABASE_URL=location.origin;window.SUPABASE_PUBLISHABLE_KEY="synthetic";',types['.js']);
     if(relative==='ranking-fixture.js'){
       const init={player,records,goals,rankings:[ranking],extras:[],admin:url.searchParams.get('role')!=='coach',
-        guest:url.searchParams.get('role')==='guest',writes:[],ocr:imageText};
+        guest:url.searchParams.get('role')==='guest',writes:[],ocr:imageText,shared:!!shared};
       return send('window.rankingTest='+JSON.stringify(init)+';('+stub.toString()+')();',types['.js']);
     }
     if(relative==='functions/v1/swimmer-public-profile'&&url.searchParams.get('token')===shareToken){
@@ -147,7 +170,7 @@ function serve({before,port=0}={}){
       const html=url.pathname==='/before'&&legacy?legacy:fs.readFileSync(path.join(root,relative),'utf8');
       const role=encodeURIComponent(url.searchParams.get('role')||'admin');
       const app=html.replace('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','/ranking-fixture.js?role='+role);
-      const page=before?app:app.replace('<main class="wrap">','<main class="wrap"><p class="notice">合成データのテスト版 ・ 保存結果はこのページ内のみ</p>');
+      const page=before?app:app.replace('<main class="wrap">','<main class="wrap"><p class="notice">合成データのテスト版 ・ 保存結果は'+(shared?'サーバー起動中に端末間で共有':'このページ内のみ')+'</p>');
       return send(ocrModules?page.replace('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js','/test-ocr/tesseract.js'):page,types['.html']);
     }
     const file=path.resolve(root,relative);
@@ -156,7 +179,7 @@ function serve({before,port=0}={}){
     }
     send(fs.readFileSync(file),types[path.extname(file)]);
   });
-  return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({server,url:'http://127.0.0.1:'+server.address().port})));
+  return new Promise(resolve=>server.listen(port,host,()=>resolve({server,url:'http://127.0.0.1:'+server.address().port})));
 }
 
 async function checkRealOcr(browser,url){
@@ -195,6 +218,39 @@ async function checkRealOcr(browser,url){
     assert.equal(await host.locator('[name=aqua_points]').inputValue(),'582',raw);
     assert.equal(await page.evaluate(()=>rankingTest.writes.length),0);
     assert.ok(requests.every(([method,address])=>method==='GET'&&address.startsWith(url+'/')));
+    const layout=await browser.newPage({viewport:{width:2048,height:1156}});
+    try{
+      await layout.setContent('<main style="position:relative;width:2048px;height:1156px;background:white;color:#222;font-family:sans-serif"></main>');
+      await layout.locator('main').evaluate((main,items)=>{
+        document.body.style.margin='0';
+        for(const [text,x,y,size,color] of items){
+          const label=document.createElement('div');
+          label.textContent=text;
+          Object.assign(label.style,{position:'absolute',left:x+'px',top:y+'px',fontSize:size+'px',
+            fontWeight:size>30?'bold':'normal',color:color||'#222'});
+          main.append(label);
+        }
+      },[
+        ['合成 選手',338,105,40],['GOUSEI SENSHU',338,165,20],['競技者番号',742,84,24],['****248',910,84,24],
+        ['種目別成績',140,470,33],['種目・距離',140,583,24],['水路長',460,583,24],
+        ['100m 自由形',155,644,30],['長水路',480,644,30],['100m 自由形',235,747,37],['2026年度自己ベスト',140,838,30],
+        ['タイム',140,907,24],['山梨 高校総合',437,907,24],['全国 高校総合',782,907,24],['全国 総合',1204,907,24],
+        ['World Aquatics',1542,839,31],['Points (アクアPt.)',1542,872,29],
+        ['1:02.34',140,950,46,'#034391'],['10位/38人',437,950,46,'#034391'],
+        ['1149位/7667人',782,950,46,'#034391'],['2434位/28641人',1204,950,46,'#034391'],
+        ['536pt',1642,1010,48,'#034391']
+      ]);
+      const profile=await layout.locator('main').screenshot({path:path.join(directory,'synthetic-profile.png')});
+      await host.locator('[name=file]').setInputFiles({name:'synthetic-profile.png',mimeType:'image/png',buffer:profile});
+      await button('画像を読み取る').click();
+      await host.locator('[data-raw]').waitFor({timeout:30000});
+      const profileText=await host.locator('[data-raw] pre').textContent();
+      for(const [name,value] of Object.entries({name:'合成選手',time:'1:02.34',yamanashi_school_rank:'10',
+        national_school_rank:'1149',national_rank:'2434',aqua_points:'536',athleteId:''})){
+        assert.equal(await host.locator('[name='+name+']').inputValue(),value,profileText);
+      }
+      console.log('PASS: Japanese OCR from a synthetic profile layout, with aligned ranks and separate Aqua points');
+    }finally{await layout.close();}
     console.log('PASS: real Japanese OCR from PNG in Chromium with local assets and no image upload');
   }finally{await page.close();}
 }
@@ -238,7 +294,10 @@ async function checkRegressions(browser,url){
     assert.equal(backup.format,'swim-time-manager-backup');
     assert.equal(backup.counts.swimmers,1);
     assert.equal(backup.counts.swim_records,3);
-    assert.deepEqual(Object.keys(backup.data),['swimmers','swim_records','swim_manual_laps','swim_video_analyses']);
+    assert.deepEqual(Object.keys(backup.data),['swimmers','swim_records','swim_manual_laps','swim_video_analyses','swimmer_ranking_share_cache','swimmer_admin_rankings']);
+    assert.equal(backup.counts.swimmer_admin_rankings,1);
+    assert.equal(backup.data.swimmer_admin_rankings[0].swimmer_id,playerId);
+    assert.equal(backup.data.swimmer_ranking_share_cache[0].job_key,'same_grade_2026');
     console.log('PASS: identical QR profile markup and share token, existing player detail and JSON backup');
   }finally{await page.close();}
 }
@@ -408,7 +467,10 @@ async function run(){
   }finally{server.close();}
 }
 
-if(process.argv.includes('--preview')){
+module.exports={serve,ranking};
+if(require.main!==module){
+  // Shared preview imports only the fixture server.
+}else if(process.argv.includes('--preview')){
   serve({port:Number(process.env.PORT||4173)}).then(({url})=>console.log('合成データの管理画面 '+url));
 }else{
   run().catch(error=>{console.error(error);process.exitCode=1;});

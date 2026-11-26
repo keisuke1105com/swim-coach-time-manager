@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 globalThis.ScreenshotImport=require('../screenshot-import.js');
 const {nameKey}=ScreenshotImport;
-const {parse,makePatch,schoolFor,cards,identityError}=require('../admin-ranking.js');
+const {parse,parseRecognition,makePatch,schoolFor,cards,identityError}=require('../admin-ranking.js');
 
 const imageText=`選手名：合成 選手
 競技者番号：1234567
@@ -87,4 +87,28 @@ test('preserve blanks and reject invalid number or time until corrected',()=>{
   assert.throws(()=>makePatch({...draft,national_rank:'356',time:'1:72.34'},scope),/記録タイム/);
   assert.deepEqual(makePatch({...draft,national_rank:'356',national_school_rank:''},scope),
     {...scope,time_seconds:62.34,source:'manual',national_rank:356,aqua_points:0});
+});
+
+
+test('profile layout pairs left-aligned values with their explicit column and ignores denominators',()=>{
+  const word=(text,x0,y0,w,h=24)=>({text,bbox:{x0,y0,x1:x0+w,y1:y0+h}});
+  const fixed=[
+    word('合成 選手',338,116,170,38),word('GOUSEI SENSHU',337,167,186,17),
+    word('競技者番号',742,88,110),word('****248',910,88,84),
+    word('種目別成績',140,476,168,30),word('50m 自由形',155,650,143),
+    word('長水路',480,651,80),word('2026年度自己ベスト',140,846,275,29),
+    word('タイム',140,912,68),word('山梨 高校総合',437,911,151),
+    word('全国 高校総合',782,911,150),word('全国 総合',1204,911,102),
+    word('Points (アクアPt.)',1542,873,269),
+    word('25.74',140,965,116,39),word('10位',435,964,99,40),word('/38人',540,987,58,24),
+    word('2434位/28641人',1203,965,220,39),word('536pt',1642,1025,110,40)
+  ];
+  const nationalSchool=word('1149位/7667人',781,965,220,39);
+  const original=parseRecognition({text:'',words:[...fixed,nationalSchool]});
+  assert.deepEqual(Object.fromEntries(['name','year','school','stroke','distance','course','time','yamanashi_school_rank','national_school_rank','national_rank','aqua_points','athleteId','gender'].map(key=>[key,original[key]])),
+    {name:'合成選手',year:'2026',school:'高校',stroke:'自由形',distance:'50',course:'長水路',time:'25.74',
+      yamanashi_school_rank:'10',national_school_rank:'1149',national_rank:'2434',aqua_points:'536',athleteId:'',gender:''});
+  const partial=parseRecognition({text:'',words:fixed});
+  assert.equal(partial.national_school_rank,'');
+  assert.equal(partial.national_rank,'2434');
 });

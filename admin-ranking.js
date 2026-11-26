@@ -87,6 +87,105 @@
     return result;
   }
 
+  function parseProfile(words){
+    const boxes=words.filter(word=>word.bbox&&compact(word.text)).map(word=>{
+      const {x0,x1,y0,y1}=word.bbox;
+      return {text:compact(word.text),x0,x1,y0,y1,x:(x0+x1)/2,y:(y0+y1)/2,h:y1-y0};
+    });
+    const groups=[];
+    for(const box of boxes.sort((a,b)=>a.y-b.y)){
+      const group=groups.find(row=>Math.abs(row.y-box.y)<=Math.max(row.h,box.h)*.38);
+      if(group)group.boxes.push(box);
+      else groups.push({y:box.y,h:box.h,boxes:[box]});
+    }
+    const rows=groups.map(row=>{
+      const parts=[];
+      for(const box of row.boxes.sort((a,b)=>a.x0-b.x0)){
+        const previous=parts.at(-1);
+        if(previous&&box.x0-previous.x1<=Math.max(previous.h,box.h)*.95){
+          previous.text+=box.text;
+          previous.x1=box.x1;
+          previous.h=Math.max(previous.h,box.h);
+        }else parts.push({...box});
+      }
+      return {...row,parts};
+    });
+    const all=rows.flatMap(row=>row.parts);
+    const yearHeaders=all.filter(part=>/^\d{4}年度自己ベスト$/.test(part.text));
+    if(yearHeaders.length!==1||!all.some(part=>part.text==='種目別成績'))return null;
+    const yearHeader=yearHeaders[0], candidates=all.filter(part=>part.y>yearHeader.y);
+    const headers=candidates.flatMap(part=>{
+      const school=part.text.match(/^(山梨(?:県)?|全国)(小学|中学|高校|大学|一般)総合$/);
+      if(school)return [{part,field:school[1]==='全国'?'national_school_rank':'yamanashi_school_rank',school:school[2]}];
+      if(part.text==='全国総合')return [{part,field:'national_rank'}];
+      if(part.text==='タイム')return [{part,field:'time'}];
+      return [];
+    });
+    const headerRow=headers.filter(header=>header.part.y-yearHeader.y<yearHeader.h*4)
+      .sort((a,b)=>a.part.x0-b.part.x0);
+    const result={year:yearHeader.text.slice(0,4)};
+    const schoolValues=[...new Set(headerRow.map(header=>header.school).filter(Boolean))];
+    if(schoolValues.length>1)result.ambiguous=true;
+    if(schoolValues.length===1)result.school=schoolValues[0];
+    for(const [i,{part,field}] of headerRow.entries()){
+      if(headerRow.filter(header=>header.field===field).length!==1)continue;
+      const next=headerRow[i+1]?.part;
+      const startLimit=part.x0+part.h*2;
+      const right=next?Math.min(startLimit,next.x0-part.h):startLimit;
+      const pattern=field==='time'?/^((?:\d{1,3}:)?\d{1,2}\.\d{1,2})$/:/^(\d+)位(?:[/／]\d+人?)?$/;
+      const matches=candidates.filter(value=>value.y>part.y+part.h*.55&&value.y<part.y+part.h*5&&
+        value.x0>=part.x0-part.h&&value.x0<right).flatMap(value=>{
+        const match=value.text.match(pattern);
+        return match?[match[1]]:[];
+      });
+      if(matches.length===1)result[field]=matches[0];
+    }
+    const aqua=candidates.filter(part=>/アクアPt\./i.test(part.text));
+    if(aqua.length===1){
+      const [label]=aqua;
+      const values=candidates.filter(part=>part.y>label.y&&part.y<label.y+label.h*10&&
+        part.x0>=label.x0-label.h&&part.x0<=label.x1+label.h*2)
+        .flatMap(part=>part.text.match(/^(\d+)pt$/i)?.slice(1)||[]);
+      if(values.length===1)result.aqua_points=values[0];
+    }
+    const above=all.filter(part=>part.y<yearHeader.y);
+    const eventText=[...new Set(above.map(part=>part.text.replace(/^[^0-9]+(?=\d+m)/i,'').replace(/[▼▾]$/,''))
+      .filter(text=>/^\d{2,4}m(?:自由形|背泳ぎ|平泳ぎ|バタフライ|個人メドレー)$/.test(text)))];
+    if(eventText.length===1){
+      const [,distance,stroke]=eventText[0].match(/^(\d+)m(.+)$/);
+      Object.assign(result,{distance,stroke});
+    }
+    if(eventText.length>1)result.ambiguous=true;
+    const coursesFound=[...new Set(above.map(part=>part.text.replace(/[▼▾]$/,'')).filter(text=>courses.includes(text)))];
+    if(coursesFound.length===1)result.course=coursesFound[0];
+    if(coursesFound.length>1)result.ambiguous=true;
+
+    const idLabel=above.find(part=>part.text.includes('競技者番号'));
+    if(idLabel){
+      result.athleteId='';
+      const names=above.filter(part=>part.x1<idLabel.x0&&part.y>=idLabel.y-idLabel.h&&part.y-idLabel.y<part.h*2)
+        .map(part=>part.text.replace(/、/g,''))
+        .filter(name=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,20}$/u.test(name));
+      if(names.length===1)result.name=names[0];
+    }
+    return result;
+  }
+
+  function parseRecognition(recognition){
+    const parsed=parse(typeof recognition==='string'?recognition:recognition.text);
+    const profile=parseProfile(recognition.words||[]);
+    if(!profile)return parsed;
+    for(const field of fields)parsed[field]='';
+    for(const [key,value] of Object.entries(profile)){
+      if(key==='athleteId'&&!value){parsed.athleteId='';continue;}
+      if(key==='ambiguous'){parsed.ambiguous||=value;continue;}
+      if(parsed[key]&&parsed[key]!==value){
+        parsed.ambiguous=true;
+      }else parsed[key]=value;
+    }
+    return parsed;
+  }
+
   function makePatch(draft,scope){
     const patch={};
     for(const field of fields){
@@ -290,10 +389,10 @@
           if(!active()||!form.isConnected||attempt!==scan)return;
           part('image').src=image;
           part('image').hidden=false;
-          const text=await recognize(file);
+          const recognition=await recognize(file);
           if(!active()||!form.isConnected||attempt!==scan)return;
-          const parsed=parse(text);
-          part('raw').querySelector('pre').textContent=text;
+          const parsed=parseRecognition(recognition);
+          part('raw').querySelector('pre').textContent=typeof recognition==='string'?recognition:recognition.text;
           part('raw').hidden=false;
           part('recognized').textContent='読み取り結果：'+[
             parsed.year&&parsed.year+'年度',parsed.school,parsed.stroke,
@@ -385,7 +484,7 @@
     reload();
   }
 
-  const api={parse,makePatch,identityError,schoolFor,cards,mount};
+  const api={parse,parseRecognition,makePatch,identityError,schoolFor,cards,mount};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.AdminRanking=api;
 })(typeof window!=='undefined'?window:globalThis);

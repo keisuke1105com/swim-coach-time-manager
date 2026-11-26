@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
 const source = html.slice(html.indexOf('function jasfEventCodes('), html.indexOf('function escapeRankingError('));
 const ageSource = html.slice(html.indexOf('function ageOnDate('), html.indexOf('function joMeetInfo('));
-const context = vm.createContext({console, setTimeout, clearTimeout});
+const context = vm.createContext({jasfMatchingConfig:{},console, setTimeout, clearTimeout});
 vm.runInContext(ageSource + source, context);
 const player = {name:'テスト 選手', birth_date:'2012-10-10', gender:'女子'};
 // Synthetic API-shaped rows: profile IDs intentionally differ from ranking codes.
@@ -49,13 +49,14 @@ async function lookup(responses, subject = player) {
   result = await lookup([[row, byId]]);
   assert.equal(result.gradeMatched[0].swimmers.swimmer_code, ids[1], 'all registered IDs retain priority');
   // Exercise the real profile-to-ranking mapping with both registrations present.
-  const mappingSource = html.slice(html.indexOf('const JASF_PROFILE_TO_RANKING_CODES='), html.indexOf('function jasfAthleteId(player)'));
-  vm.runInContext('const JASF_ATHLETE_IDS={};\n' + mappingSource, context);
-  const registered = {name:'飯野 舞美', athlete_ids:['57355971','58640127']};
+  const mappingSource = html.slice(html.indexOf('function jasfAthleteIds('), html.indexOf('function jasfAthleteId(player)'));
+  context.jasfMatchingConfig={JASF_PROFILE_TO_RANKING_CODES:{'11111111':['5555555'],'22222222':['6666666']}};
+  vm.runInContext(mappingSource, context);
+  const registered = {name:'合成 選手', athlete_ids:ids};
   const mappedIds = vm.runInContext(`jasfAthleteIds(${encoded(registered)})`, context);
-  assert.ok(mappedIds.includes('9546708') && mappedIds.includes('9118656'));
-  const schoolRow = {...row, ranking:167, swimmers:{...row.swimmers, swimmer_code:'9546708'}};
-  const clubRow = {...row, ranking:215, record:{record:'1:02.65'}, swimmers:{...row.swimmers, swimmer_code:'9118656'}};
+  assert.ok(mappedIds.includes('5555555') && mappedIds.includes('6666666'));
+  const schoolRow = {...row, ranking:167, swimmers:{...row.swimmers, swimmer_code:'5555555'}};
+  const clubRow = {...row, ranking:215, record:{record:'1:02.65'}, swimmers:{...row.swimmers, swimmer_code:'6666666'}};
   assert.equal(context.jasfFindSameSwimmer([schoolRow,clubRow],registered,mappedIds,true,2026),schoolRow,
     'official best-first rows resolve by verified code even with two registrations');
   assert.equal(context.jasfFindSameSwimmer([clubRow],registered,mappedIds,true,2026),clubRow,
