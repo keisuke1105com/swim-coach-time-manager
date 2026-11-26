@@ -133,12 +133,23 @@
       const startLimit=part.x0+part.h*2;
       const right=next?Math.min(startLimit,next.x0-part.h):startLimit;
       const pattern=field==='time'?/^((?:\d{1,3}:)?\d{1,2}\.\d{1,2})$/:/^(\d+)位(?:[/／]\d+人?)?$/;
-      const matches=candidates.filter(value=>value.y>part.y+part.h*.55&&value.y<part.y+part.h*5&&
-        value.x0>=part.x0-part.h&&value.x0<right).flatMap(value=>{
+      const inColumn=value=>value.y>part.y+part.h*.55&&value.y<part.y+part.h*5&&
+        value.x0>=part.x0-part.h&&value.x0<right;
+      const matches=new Map(candidates.filter(inColumn).flatMap(value=>{
         const match=value.text.match(pattern);
-        return match?[match[1]]:[];
-      });
-      if(matches.length===1)result[field]=matches[0];
+        return match?[[value.x0+':'+value.y0,match[1]]]:[];
+      }));
+      if(field!=='time'){
+        // A smaller denominator can disrupt the OCR line. Only recover an
+        // explicit rank marker beside digits in the same column.
+        for(const number of boxes.filter(box=>inColumn(box)&&/^\d+$/.test(box.text))){
+          const markers=boxes.filter(marker=>/^位(?:[/／]\d+人?)?$/.test(marker.text)&&
+            (!next||marker.x1<next.x0)&&marker.x0>=number.x1-3&&marker.x0-number.x1<=Math.max(number.h,marker.h)*1.25&&
+            Math.min(number.y1,marker.y1)-Math.max(number.y0,marker.y0)>=Math.min(number.h,marker.h)*.6);
+          if(markers.length===1)matches.set(number.x0+':'+number.y0,number.text);
+        }
+      }
+      if(matches.size===1)result[field]=matches.values().next().value;
     }
     const aqua=candidates.filter(part=>/アクアPt\./i.test(part.text));
     if(aqua.length===1){

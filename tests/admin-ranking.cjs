@@ -112,3 +112,23 @@ test('profile layout pairs left-aligned values with their explicit column and ig
   assert.equal(partial.national_school_rank,'');
   assert.equal(partial.national_rank,'2434');
 });
+
+test('recovers split rank markers while discarding the misread denominators',()=>{
+  const word=(text,x0,y0,x1,y1)=>({text,bbox:{x0,y0,x1,y1}});
+  const words=[
+    word('種目別成績',170,570,370,610),word('2026年度自己ベスト',170,1023,508,1055),
+    word('山梨高校総合',532,1106,709,1133),word('全国高校総合',947,1106,1129,1133),
+    word('全国総合',1459,1106,1580,1133),
+    word('ーー',607,1157,649,1188),word('10',533,1169,552,1212),word('位',610,1160,664,1219),
+    word('ム',696,1191,726,1221),word('1149',950,1169,1083,1212),word('位',1085,1179,1171,1219),
+    word('ハム',1172,1191,1238,1221),word('2434',1460,1160,1599,1217),
+    word('位',1601,1179,1685,1219),word('いひ',1740,1191,1771,1221)
+  ];
+  const parse=words=>parseRecognition({text:'',words});
+  const result=parse(words);
+  assert.equal(result.yamanashi_school_rank,'10');
+  assert.equal(result.national_school_rank,'1149');
+  assert.equal(result.national_rank,'2434');
+  assert.equal(parse(words.filter(word=>word.bbox.x0!==1085)).national_school_rank,'');
+  assert.equal(parse([...words,word('11',533,1230,570,1264),word('位',574,1230,607,1264)]).yamanashi_school_rank,'');
+});
