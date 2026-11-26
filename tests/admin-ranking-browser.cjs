@@ -356,6 +356,10 @@ async function run(){
               }
             };
             await layout();
+            const heights=await host.locator(':scope > .admin-ranking-controls input, :scope > .admin-ranking-controls select')
+              .evaluateAll(elements=>elements.map(element=>element.getBoundingClientRect().height));
+            assert.equal(heights.length,4);
+            assert.ok(Math.max(...heights)-Math.min(...heights)<=1,'filter input heights match');
 
             await choose('course','短水路');await ready();assert.deepEqual(await values(),['—','—','—','—']);
             await choose('course','長水路');await choose('event','0');await ready();
@@ -389,6 +393,16 @@ async function run(){
             await check();
             await button('保存内容を確認する').click();
             await button('確認して保存').waitFor();
+            if(width<600){
+              assert.equal(await button('保存内容を確認する').evaluate(element=>{
+                const text=document.createRange();
+                text.selectNodeContents(element);
+                return new Set(Array.from(text.getClientRects(),rect=>Math.round(rect.top))).size;
+              }),1,'confirmation label stays on one line');
+              const save=await button('確認して保存').boundingBox();
+              const review=await host.locator('[data-review]').boundingBox();
+              assert.ok(Math.abs(save.width-review.width)<=1,'final save fills the review width');
+            }
             assert.equal(await page.evaluate(()=>rankingTest.writes.length),0);
             if(engine==='chromium'&&device==='iphone')await host.screenshot({path:path.join(directory,'after-iphone-review.png')});
             await button('キャンセル').click();
