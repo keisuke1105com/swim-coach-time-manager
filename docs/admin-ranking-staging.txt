@@ -39,3 +39,28 @@ Supabase Auth、PostgREST、実JWTを含む統合確認は、分離したSupabas
    管理者バックアップをダウンロードし、新旧テーブルの件数と選手IDの関連を照合します。
 
 本番の適用順序、既存データの保護、ロールバックは docs/admin-ranking-release.txt を参照してください。
+
+ランキング・Auth統合テストの再現
+実機からのDockerサーバー接続は docker info --format '{{.ServerVersion}}' で確認できます。
+Dockerサーバーが起動したら、リポジトリのルートで次を実行します。Node.js 24を使用します。
+各ブロックは順番に実行し、エラーが出た時点で停止します。
+
+SWIM_SUPABASE_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/swim-phase5.XXXXXX")"
+export SWIM_SUPABASE_WORKDIR
+supabase init --workdir "$SWIM_SUPABASE_WORKDIR"
+supabase start --workdir "$SWIM_SUPABASE_WORKDIR"
+
+既存ローカルSupabaseが同じポートを使用している場合は、この一時プロジェクトの
+config.toml のポートを空き番号へ変更してから再試行します。
+
+SWIM_INTEGRATION_DEPS="$(mktemp -d "${TMPDIR:-/tmp}/swim-test-deps.XXXXXX")"
+npm install --prefix "$SWIM_INTEGRATION_DEPS" --no-save --package-lock=false @supabase/supabase-js@2.118.0 playwright@1.62.1
+"$SWIM_INTEGRATION_DEPS/node_modules/.bin/playwright" install chromium
+NODE_PATH="$SWIM_INTEGRATION_DEPS/node_modules" node tests/admin-ranking-supabase.cjs
+
+このテストは新規のローカルプロジェクト専用です。実際のAuthで合成ユーザーを作り、
+リポジトリの承認・RLS SQLを適用した後、追加SQLと画面フローを検証します。
+基礎テーブルの定義は合成フィクスチャで、実運用スキーマ全体の復元ではありません。
+終了後は作成したスタックを停止します。再実行は新しい一時プロジェクトで行います。
+
+supabase stop --workdir "$SWIM_SUPABASE_WORKDIR"
