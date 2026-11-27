@@ -27,10 +27,12 @@ swimmers、admin_check、legacy_cacheの存在を確認します。
 新テーブルまたは新RPCがすでに存在する場合は、適用履歴と定義を照合してから判断します。
 
 SQL適用
-5. 承認済みコミットの supabase/migrations/20261125063347_admin_swimmer_rankings.sql を、
-   チームで管理しているマイグレーション手順で対象環境に1回適用します。
-   SQL Editorで適用する運用の場合はファイル全体を単一実行し、履歴管理側と二重適用しないよう適用記録を残します。
-   SQLはトランザクション内で新テーブル、新RPC、権限を追加します。旧テーブルの更新やデータ移行はありません。
+5. 未適用のマイグレーションを下記の順に各1回適用します。
+   supabase/migrations/20261125063347_admin_swimmer_rankings.sql
+   supabase/migrations/20261127061312_approved_coach_ranking_read.sql
+   1本目は新テーブルと保存RPCを作成し、2本目はSELECTポリシーを
+   承認済みコーチへ広げます。保存は管理者権限を必要とします。旧テーブルの更新やデータ移行はありません。
+   SQL Editorで適用する運用の場合は各ファイルを順に実行し、適用記録を残します。
 6. 上の参照SQLを再実行し、新テーブルとRPCの存在を確認します。
    RLSの有効化、RPCのSECURITY INVOKER、匿名の権限拒否を参照SQLで確認します。
 
@@ -40,7 +42,7 @@ select has_table_privilege('anon','public.swimmer_admin_rankings','SELECT') as a
        has_function_privilege('anon','public.save_swimmer_admin_ranking(jsonb)','EXECUTE') as anon_save;
 
 期待値は順に true、false、false / false です。
-7. アプリを承認済みコミットから公開し、管理者の表示、コーチの拒否、旧ランキングおよび
+7. アプリを承認済みコミットから公開し、管理者の表示・保存、承認コーチの表示・再読み込みと保存拒否、旧ランキングおよび
    QR公開ページを確認します。本番選手データを使った試験書き込みは避けます。
    移行後の管理者用バックアップに新旧のテーブルが含まれることを確認します。
 

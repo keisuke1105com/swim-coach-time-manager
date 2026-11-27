@@ -46,7 +46,7 @@ async function run(){
       assert.equal(data[0].national_school_rank,national_school_rank);
       const identical=await post('admin',{...scope,aqua_points:583});
       assert.equal(Date.parse((await identical.json()).data.updated_at),Date.parse(data[0].updated_at));
-      assert.deepEqual((await list('coach')).data,[]);
+      assert.deepEqual((await list('coach')).data,data);
       console.log('PASS: protected preview, two browser contexts, reload, disjoint writes, duplicate and SQL authorization');
     }finally{await browser.close();}
   }finally{await close();}

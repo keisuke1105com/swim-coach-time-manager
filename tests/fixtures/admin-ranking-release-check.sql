@@ -53,6 +53,7 @@ end $$;
 insert into release_before select * from pg_temp.release_snapshot();
 
 \ir ../../supabase/migrations/20261125063347_admin_swimmer_rankings.sql
+\ir ../../supabase/migrations/20261127061312_approved_coach_ranking_read.sql
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',false);
 set role authenticated;
@@ -67,9 +68,15 @@ select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-00000000
 set role authenticated;
 do $$ begin
  if not exists(select 1 from public.swim_records) or not exists(select 1 from public.swimmer_goals)
-   or not exists(select 1 from public.swim_manual_laps) or exists(select 1 from public.swimmer_admin_rankings) then
+   or not exists(select 1 from public.swim_manual_laps) or not exists(select 1 from public.swimmer_admin_rankings where national_rank=55) then
    raise exception 'Coach read scope mismatch';
  end if;
+ begin
+   update public.swim_records set memo='合成コーチ権限確認' where swimmer_id='00000000-0000-4000-8000-000000000010';
+   if not found then raise exception 'Coach cannot update existing record'; end if;
+   raise sqlstate 'P0099' using message='Rollback synthetic record update';
+ exception when sqlstate 'P0099' then null;
+ end;
  begin
    perform public.save_swimmer_admin_ranking('{}');
    raise exception 'Coach save allowed';

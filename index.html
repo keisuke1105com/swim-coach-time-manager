@@ -1673,7 +1673,7 @@ let trendOptions=trendKeys.map(key=>{
       </details>`:''}
 
       <div id="jasfLatestBox"></div>
-      ${shareAdmin?'<div class="card" id="adminRanking"></div>':''}
+      ${coachApproved?'<div class="card" id="adminRanking"></div>':''}
 
       <h3>🏆 種目別ベスト</h3>
 
@@ -1733,7 +1733,8 @@ let trendOptions=trendKeys.map(key=>{
 let adminRankingUiLoad;
 async function mountAdminRanking(host,player,playerRecords){
   const epoch=authorizationEpoch;
-  const authorized=()=>Boolean(session&&shareAdmin&&epoch===authorizationEpoch);
+  const authorized=()=>Boolean(session&&coachApproved&&epoch===authorizationEpoch);
+  const canEdit=()=>authorized()&&shareAdmin;
   if(!authorized())return;
   if(!adminRankingUiLoad){
     adminRankingUiLoad=new Promise((resolve,reject)=>{
@@ -1741,7 +1742,7 @@ async function mountAdminRanking(host,player,playerRecords){
       const script=document.createElement('script');
       style.rel='stylesheet';
       style.href='admin-ranking.css?v=2';
-      script.src='admin-ranking.js?v=3';
+      script.src='admin-ranking.js?v=4';
       script.onload=resolve;
       script.onerror=()=>{
         script.remove();
@@ -1764,7 +1765,7 @@ async function mountAdminRanking(host,player,playerRecords){
         const ids=parseAthleteIds([...(Array.isArray(swimmer.athlete_ids)?swimmer.athlete_ids:[]),swimmer.athlete_id,swimmer.jasf_athlete_id].join(' '));
         return [...ids,...ids.flatMap(id=>jasfMatchingConfig?.JASF_PROFILE_TO_RANKING_CODES?.[id]||[])].map(String);
       },
-      authorize:authorized,
+      authorize:authorized,canEdit,
       loadRoster:()=>fetchAllRows('swimmers',q=>q.order('id')),
       async read(key){
         const {data,error}=await sb.from('swimmer_admin_rankings').select('*').match(key).maybeSingle();
@@ -1772,6 +1773,7 @@ async function mountAdminRanking(host,player,playerRecords){
         return data;
       },
       async save(patch){
+        if(!canEdit())throw Error('ランキングの保存は管理者専用です。');
         const {data,error}=await sb.rpc('save_swimmer_admin_ranking',{p_entry:patch});
         if(error)throw error;
         return data;

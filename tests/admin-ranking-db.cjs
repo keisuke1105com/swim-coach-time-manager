@@ -2,7 +2,7 @@ const {openRankingDatabase}=require('./admin-ranking-db-fixture.cjs');
 const assert=require('node:assert/strict');
 
 async function run(){
-  const {db,swimmer,admin,coach}=await openRankingDatabase();
+  const {db,swimmer,admin,coach,pending}=await openRankingDatabase();
   try{
     const become=async(role,user='')=>{
       await db.exec('reset role');
@@ -58,8 +58,11 @@ async function run(){
     const legacy=(await db.query("select public.merge_swimmer_ranking_cache('same_grade_2026','{}') as data")).rows[0].data;
     assert.equal(legacy.rankingCache['nationalRank|synthetic'].gradeRank,9);
     await become('authenticated',coach);
-    assert.deepEqual(await list(),[]);
+    assert.deepEqual((await list()).map(r=>r.national_rank).sort(),rows.map(r=>r.national_rank).sort());
     assert.equal((await db.query('update public.swimmer_admin_rankings set aqua_points=0')).affectedRows,0);
+    await become('authenticated',pending);
+    assert.deepEqual(await list(),[]);
+    await assert.rejects(()=>write(entry),{code:'42501'});
     console.log('PASS: PostgreSQL migration, RLS roles, sparse merge, duplicate, key separation and legacy RPC');
   }finally{
     await db.close();

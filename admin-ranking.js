@@ -233,7 +233,7 @@
     }).join('');
   }
 
-  function mount(host,{player,events,records,read,save,loadRoster,authorize,athleteIds,recognize}){
+  function mount(host,{player,events,records,read,save,loadRoster,authorize,canEdit,athleteIds,recognize}){
     const year=fiscalYear(new Date());
     const knownEvent=records.find(r=>events.some(e=>e.stroke===r.stroke&&e.distance===Number(r.distance))&&courses.includes(r.course));
     const eventIndex=knownEvent?events.findIndex(e=>e.stroke===knownEvent.stroke&&e.distance===Number(knownEvent.distance)):0;
@@ -251,13 +251,13 @@
       <p class="muted small" data-status role="status"></p>
       <div class="actions">
         <button type="button" class="secondary" data-reload>再読み込み</button>
-        <button type="button" data-edit>画像取込・手入力</button>
+        ${canEdit()?'<button type="button" data-edit>画像取込・手入力</button>':''}
       </div>
       <div data-editor></div>`;
     const get=name=>host.querySelector(`[name="${name}"]`);
     const find=key=>host.querySelector(`[data-${key}]`);
     const controls=[get('year'),get('school'),get('event'),get('course')];
-    const editor=find('editor'),status=find('status');
+    const editor=find('editor'),status=find('status'),edit=find('edit');
     let generation=0,readOk=false,busy=false;
     get('event').value=eventIndex;
     get('course').value=knownEvent?.course||courses[0];
@@ -288,7 +288,7 @@
       editor.replaceChildren();
       show();
       readOk=false;
-      find('edit').disabled=true;
+      if(edit)edit.disabled=true;
       const key=scope();
       if(!key.ranking_year||!key.school_class){
         status.textContent='対象年度と学種を指定してください。';
@@ -300,7 +300,7 @@
         if(!active()||request!==generation)return;
         show(row);
         status.textContent='';
-        find('edit').disabled=false;
+        if(edit)edit.disabled=!canEdit();
         readOk=true;
       }catch(error){
         if(active()&&request===generation)status.textContent='ランキングを読み込めませんでした。再読み込みしてください。 '+error.message;
@@ -311,8 +311,9 @@
       reload();
     }));
     find('reload').onclick=reload;
-    find('edit').onclick=()=>{
-      if(!readOk||busy||!active()||editor.childElementCount)return;
+    if(!edit){reload();return;}
+    edit.onclick=()=>{
+      if(!readOk||busy||!active()||!canEdit()||editor.childElementCount)return;
       const key=scope(), nameKey=root.ScreenshotImport.nameKey;
       let source='manual',scan=0,reading=false,scopeMismatch=false;
       editor.innerHTML=`
@@ -431,7 +432,7 @@
       };
       form.onsubmit=async event=>{
         event.preventDefault();
-        if(busy||reading||!input('verified').checked||!active())return;
+        if(busy||reading||!input('verified').checked||!active()||!canEdit())return;
         invalidate();
         if(scopeMismatch){
           message.textContent='画像と登録先を照合できません。登録先を選び直すか、手入力に切り替えてください。';
@@ -466,7 +467,7 @@
             warningBox.onchange=()=>{confirmButton.disabled=!warningBox.checked;};
           }
           confirmButton.onclick=async()=>{
-            if(busy||!active()||(warningBox&&!warningBox.checked))return;
+            if(busy||!active()||!canEdit()||(warningBox&&!warningBox.checked))return;
             busy=true;
             const inputs=[...form.elements,...controls,find('reload')];
             inputs.forEach(element=>{element.disabled=true;});

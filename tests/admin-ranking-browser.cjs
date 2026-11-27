@@ -466,7 +466,10 @@ async function run(){
 
             await page.goto(url+'/?role=coach');
             await page.getByText('合成 選手',{exact:false}).first().waitFor();
-            assert.equal(await host.count(),0);
+            await host.getByText('582 pt',{exact:true}).waitFor();
+            await button('再読み込み').click();
+            await host.getByText('582 pt',{exact:true}).waitFor();
+            assert.equal(await host.locator('[data-edit], [data-save], input[type=file]').count(),0);
             await page.goto(url+'/?role=guest');
             await page.getByText('🔐 コーチログイン',{exact:true}).waitFor();
             assert.equal(await host.count(),0);

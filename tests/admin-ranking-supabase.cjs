@@ -105,7 +105,11 @@ async function browserChecks(api,key,accounts){
     const coach=await login('coach');
     await openAthlete(coach);
     await coach.locator('#players').getByText(/目標 1:01\.00/).waitFor();
-    assert.equal(await coach.locator('#adminRanking').count(),0);
+    const coachPanel=coach.locator('#adminRanking');
+    await coachPanel.getByText('360位',{exact:true}).waitFor();
+    await coachPanel.getByRole('button',{name:'再読み込み'}).click();
+    await coachPanel.getByText('360位',{exact:true}).waitFor();
+    assert.equal(await coachPanel.locator('[data-edit], [data-save], input[type=file]').count(),0);
     assert.equal(await coach.locator('#backupDownloadBtn').count(),0);
     const pending=await login('pending');
     assert.equal(await pending.locator('#app').isVisible(),false);
@@ -174,6 +178,7 @@ async function run(){
   const snapshot=()=>Promise.all(existing.map(table=>readRows(admin,table)));
   const before=await snapshot();
   sql(read('supabase/migrations/20261125063347_admin_swimmer_rankings.sql'));
+  sql(read('supabase/migrations/20261127061312_approved_coach_ranking_read.sql'));
   await new Promise(resolve=>setTimeout(resolve,1000));
   const save=(db,entry)=>db.rpc('save_swimmer_admin_ranking',{p_entry:{...rank,...entry}});
   const first=result(await save(admin,{yamanashi_school_rank:3,national_school_rank:128,national_rank:356,aqua_points:582}));
@@ -188,8 +193,10 @@ async function run(){
   assert.equal((await readRows(admin,'swimmer_admin_rankings')).length,1);
   assert.deepEqual(await readRows(coach,'swim_records'),before[1]);
   assert.deepEqual(await readRows(pending,'swim_records'),[]);
+  assert.deepEqual(await readRows(coach,'swimmer_admin_rankings'),[row]);
+  assert.deepEqual(await readRows(pending,'swimmer_admin_rankings'),[]);
+  assert.deepEqual(result(await coach.from('swimmer_admin_rankings').update({national_rank:1}).eq('swimmer_id',swimmer).select()),[]);
   for(const client of [coach,pending]){
-    assert.deepEqual(await readRows(client,'swimmer_admin_rankings'),[]);
     assert.equal((await save(client,{national_rank:1})).error?.code,'42501');
     assert.equal((await client.from('swimmer_admin_rankings').insert({...rank,national_rank:1})).error?.code,'42501');
   }

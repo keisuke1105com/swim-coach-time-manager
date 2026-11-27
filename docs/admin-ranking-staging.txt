@@ -22,8 +22,9 @@ Supabase Auth、PostgREST、実JWTを含む統合確認は、分離したSupabas
    検証DBの public.swimmers、public.is_swim_share_admin()、
    public.swimmer_ranking_share_cache の存在をリリース手順の参照SQLで確認します。
 
-4. 確認済みの検証接続先に、次のSQLファイルを1回適用します。
+4. 確認済みの検証接続先に、次のSQLファイルを順に各1回適用します。
    supabase/migrations/20261125063347_admin_swimmer_rankings.sql
+   supabase/migrations/20261127061312_approved_coach_ranking_read.sql
    ローカルの場合は、supabase status に表示されたループバックのDBを指定するか、
    同じローカルインスタンスのSQL Editorで実行します。対象確認に使ったURL・環境名・コミットを記録します。
 
@@ -34,7 +35,7 @@ Supabase Auth、PostgREST、実JWTを含む統合確認は、分離したSupabas
 
 6. 管理者で登録し、別ブラウザまたは別端末で再読み込みします。一部の項目を空欄にして更新し、
    既存値が残ることを確認します。同じキーを再度保存し、件数が増えないことを確認します。
-   承認コーチは通常の画面に入れることと新ランキングへアクセスできないこと、
+   承認コーチは通常の画面に入れ、新ランキングを閲覧・再読み込みでき、保存が拒否されること、
    未承認ユーザーはアプリへ入れないことを、それぞれ実際のログインで確認します。
    管理者バックアップをダウンロードし、新旧テーブルの件数と選手IDの関連を照合します。
 
