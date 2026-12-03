@@ -1368,16 +1368,54 @@ manualLaps=m;
   }
 }
 
+async function fetchBackupRows(table,keys,pageSize=500){
+  const rows=[],seen=new Set();
+  let expected;
+  while(true){
+    let query=sb.from(table).select('*',{count:'exact'});
+    for(const key of keys)query=query.order(key,{ascending:true});
+    const {data,error,count}=await query.range(rows.length,rows.length+pageSize-1);
+    if(error)throw error;
+    if(!Array.isArray(data)||!Number.isSafeInteger(count)||count<0||(expected!==undefined&&expected!==count)){
+      throw Error(table+' の件数が変わりました。バックアップをやり直してください。');
+    }
+    expected=count;
+    for(const row of data){
+      const key=JSON.stringify(keys.map(column=>row[column]));
+      if(keys.some(column=>row[column]==null)||seen.has(key))throw Error(table+' の識別子が欠落または重複しています。');
+      seen.add(key);
+      rows.push(row);
+    }
+    if(rows.length===expected)return rows;
+    if(!data.length||rows.length>expected)throw Error(table+' の取得件数が一致しません。');
+  }
+}
+async function collectSwimBackup(){
+  const tables={
+    swimmers:['id'],swim_records:['id'],swim_manual_laps:['id'],swim_video_analyses:['id'],
+    swimmer_ranking_share_cache:['job_key'],swimmer_ranking_observations:['id'],
+    swimmer_admin_rankings:['swimmer_id','stroke','distance','course','ranking_year','school_class']
+  };
+  const data={};
+  for(const [table,keys] of Object.entries(tables))data[table]=await fetchBackupRows(table,keys);
+  const swimmers=new Set(data.swimmers.map(row=>String(row.id)));
+  if([...data.swimmer_admin_rankings,...data.swimmer_ranking_observations].some(row=>!swimmers.has(String(row.swimmer_id)))){
+    throw Error('バックアップ内に対象選手が見つからないランキングがあります。再実行してください。');
+  }
+  return {format:'swim-time-manager-backup',format_version:1,exported_at:new Date().toISOString(),
+    counts:Object.fromEntries(Object.entries(data).map(([table,rows])=>[table,rows.length])),data};
+}
+
 // 管理者向け手動バックアップ（復元は未実装）
 async function downloadSwimBackup(){if(!requireSwimAdmin())return;
   if(!session || !shareAdmin){alert('バックアップは公開管理者のみ利用できます。');return;}
+  const epoch=authorizationEpoch;
   if(!confirm('氏名・生年月日を含むバックアップを保存します。\n他人と共有しないでください。\n\n開始しますか？'))return;
   const btn=document.getElementById('backupDownloadBtn');
   if(btn){btn.disabled=true;btn.textContent='作成中…';}
   try{
-    const tables=['swimmers','swim_records','swim_manual_laps','swim_video_analyses'],data={};
-    for(const table of tables)data[table]=await fetchAllRows(table);
-    const backup={format:'swim-time-manager-backup',format_version:1,exported_at:new Date().toISOString(),counts:Object.fromEntries(tables.map(t=>[t,data[t].length])),data};
+    const backup=await collectSwimBackup(),{data}=backup;
+    if(epoch!==authorizationEpoch||!session||!shareAdmin)return;
     const now=new Date(),stamp=`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
     const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download=`swim_backup_${stamp}.json`;document.body.appendChild(a);a.click();a.remove();
@@ -1728,6 +1766,7 @@ let trendOptions=trendKeys.map(key=>{
 
       <div id="jasfLatestBox"></div>
       <div id="playerJasfRankingBox" style="margin-bottom:12px"></div>
+      ${coachApproved?'<div class="card" id="adminRanking"></div>':''}
 
       ${coachApproved?`<button class="secondary" onclick='openRankingImageImport(${JSON.stringify(p.id)})'>ランキング画像取込</button>`:''}
       <h3>🏆 種目別ベスト</h3>
@@ -1777,12 +1816,87 @@ let trendOptions=trendKeys.map(key=>{
   
   setTimeout(() => {
   renderTrendChart(id);
+  const rankingHost=$('#adminRanking');
+  if(rankingHost)mountAdminRanking(rankingHost,p,rs);
   renderPlayerLapAnalysis(id);
   renderPlayerVideoAnalyses(id);
   renderImportedRankingBadges(p);
 }, 0);
 }
  
+let adminRankingUiLoad;
+async function mountAdminRanking(host,player,playerRecords){
+  const epoch=authorizationEpoch;
+  const authorized=()=>Boolean(session&&coachApproved&&epoch===authorizationEpoch);
+  const canEdit=()=>authorized()&&shareAdmin;
+  if(!authorized())return;
+  if(!adminRankingUiLoad){
+    adminRankingUiLoad=new Promise((resolve,reject)=>{
+      const style=document.createElement('link');
+      const script=document.createElement('script');
+      style.rel='stylesheet';
+      style.href='admin-ranking.css?v=2';
+      script.src='admin-ranking.js?v=4';
+      script.onload=resolve;
+      script.onerror=()=>{
+        script.remove();
+        style.remove();
+        adminRankingUiLoad=null;
+        reject(Error('ランキング機能を読み込めませんでした。'));
+      };
+      document.head.append(style,script);
+    });
+  }
+  host.textContent='ランキング機能を読み込み中…';
+  try{
+    await adminRankingUiLoad;
+    if(!host.isConnected||!authorized())return;
+    const events=JASF_EVENTS.flatMap(event=>event.distances.map(distance=>({stroke:event.stroke,distance:distance.m})));
+    events.push({stroke:'個人メドレー',distance:100});
+    AdminRanking.mount(host,{
+      player,events,records:playerRecords,
+      athleteIds(swimmer){
+        const ids=parseAthleteIds([...(Array.isArray(swimmer.athlete_ids)?swimmer.athlete_ids:[]),swimmer.athlete_id,swimmer.jasf_athlete_id].join(' '));
+        return [...ids,...ids.flatMap(id=>JASF_PROFILE_TO_RANKING_CODES[id]||[])].map(String);
+      },
+      authorize:authorized,canEdit,
+      loadRoster:()=>fetchAllRows('swimmers',q=>q.order('id')),
+      async read(key){
+        const {data,error}=await sb.from('swimmer_admin_rankings').select('*').match(key).maybeSingle();
+        if(error)throw error;
+        return data;
+      },
+      async save(patch){
+        if(!canEdit())throw Error('ランキングの保存は管理者専用です。');
+        const {data,error}=await sb.rpc('save_swimmer_admin_ranking',{p_entry:patch});
+        if(error)throw error;
+        return data;
+      },
+      async recognize(file){
+        let timeout;
+        let rejectWorker;
+        const failure=new Promise((_,reject)=>{
+          rejectWorker=reject;
+          timeout=setTimeout(()=>reject(Error('画像の読み取りがタイムアウトしました。')),90000);
+        });
+        try{
+          const result=await Promise.race([
+            ensureTesseract().then(()=>Tesseract.recognize(file,'jpn+eng',{
+              errorHandler:error=>rejectWorker(Error(String(error)))
+            })),
+            failure
+          ]);
+          return {text:result.data.text,words:result.data.words};
+        }finally{
+          clearTimeout(timeout);
+        }
+      }
+    });
+  }catch(error){
+    if(host.isConnected&&authorized())host.textContent='ランキング機能を読み込めませんでした。選手詳細を開き直してください。';
+  }
+}
+
   function swimFiscalYear(dateValue){
   const m=String(dateValue||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if(!m)return null;
