@@ -2,7 +2,8 @@
 # Run on the Mac that contains the offline restored database.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-container=swim-restore-20261128
+container=${1:-swim-restore-20261128}
+[[ "$container" =~ ^swim-restore-[0-9]{8}(-[0-9]{6})?$ ]] || { echo '復元専用コンテナ名を指定してください。'; exit 1; }
 expected='none|0|false'
 actual=$(docker inspect --format '{{.HostConfig.NetworkMode}}|{{len .HostConfig.PortBindings}}|{{range .Mounts}}{{if eq .Destination "/backup"}}{{.RW}}{{end}}{{end}}' "$container")
 [[ "$actual" == "$expected" ]] || { echo '隔離設定が一致しません。'; exit 1; }
@@ -36,6 +37,16 @@ begin
   return d;
 end $$;
 create temp table before_data as select relation,pg_temp.digest_for(relation) as digest from scope;
+select jsonb_build_object(
+ 'swimmers',(select count(*) from public.swimmers),
+ 'records',(select count(*) from public.swim_records),
+ 'manual_laps',(select count(*) from public.swim_manual_laps),
+ 'video',(select count(*) from public.swim_video_analyses),
+ 'goals',(select count(*) from public.swimmer_goals),
+ 'qr',(select count(*) from public.swimmer_public_shares),
+ 'observations',(select count(*) from public.swimmer_ranking_observations),
+ 'legacy_cache',(select count(*) from public.swimmer_ranking_share_cache)
+) as restored_counts;
 select user_id as restore_admin from public.swim_share_admins order by user_id limit 1 \gset
 select user_id as restore_coach from swim_authz_private.coaches where status='approved' order by user_id limit 1 \gset
 select gen_random_uuid() as restore_pending \gset
