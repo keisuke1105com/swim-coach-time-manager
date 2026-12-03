@@ -55,6 +55,7 @@ function stub(){
     const rows=()=>{
       if(table==='swimmers')return [state.player,...state.extras].filter(row=>match(row,key));
       if(table==='swim_records')return state.records;
+      if(table==='swimmer_ranking_observations')return [{id:'synthetic-history',swimmer_id:state.player.id}].filter(row=>match(row,key));
       if(table==='swimmer_goals')return state.goals;
       if(table==='swim_jasf_matching_config')return [{config:{}}];
       if(table==='swimmer_admin_rankings')return state.rankings.filter(row=>match(row,key));
@@ -88,7 +89,7 @@ function stub(){
   window.supabase={
     createClient:()=>({
       auth:{
-        getSession:async()=>response({session:state.guest?null:{user:{id:'synthetic-admin'}}}),
+        getSession:async()=>response({session:state.guest?null:{access_token:'synthetic-only',user:{id:'synthetic-admin'}}}),
         onAuthStateChange(){}
       },
       from,
@@ -120,7 +121,7 @@ function stub(){
   }
 }
 
-function serve({before,port=0,host='127.0.0.1',shared}={}){
+function serve({before,port=0,host='127.0.0.1',shared,appRoot=root}={}){
   const legacy=before?execFileSync('git',['show','d891f83:index.html'],{cwd:root,encoding:'utf8'}):null;
   const server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
@@ -160,6 +161,9 @@ function serve({before,port=0,host='127.0.0.1',shared}={}){
         guest:url.searchParams.get('role')==='guest',writes:[],ocr:imageText,shared:!!shared};
       return send('window.rankingTest='+JSON.stringify(init)+';('+stub.toString()+')();',types['.js']);
     }
+    if(relative==='functions/v1/jasf-identity-map'){
+      return send(JSON.stringify({JASF_ATHLETE_IDS:{},JASF_PROFILE_TO_RANKING_CODES:{},JASF_ATHLETE_IDENTITIES:{}}),types['.json']);
+    }
     if(relative==='functions/v1/swimmer-public-profile'&&url.searchParams.get('token')===shareToken){
       return send(JSON.stringify({swimmer:player,records,goals,rankings:{
         '自由形|100|長水路':{found:true,gradeRank:91,prefRank:11,prefName:'山梨'}
@@ -167,14 +171,14 @@ function serve({before,port=0,host='127.0.0.1',shared}={}){
     }
     if(relative==='before'&&legacy)relative='index.html';
     if(relative==='index.html'){
-      const html=url.pathname==='/before'&&legacy?legacy:fs.readFileSync(path.join(root,relative),'utf8');
+      const html=url.pathname==='/before'&&legacy?legacy:fs.readFileSync(path.join(appRoot,relative),'utf8');
       const role=encodeURIComponent(url.searchParams.get('role')||'admin');
       const app=html.replace('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','/ranking-fixture.js?role='+role);
       const page=before?app:app.replace('<main class="wrap">','<main class="wrap"><p class="notice">合成データのテスト版 ・ 保存結果は'+(shared?'サーバー起動中に端末間で共有':'このページ内のみ')+'</p>');
       return send(ocrModules?page.replace('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js','/test-ocr/tesseract.js'):page,types['.html']);
     }
-    const file=path.resolve(root,relative);
-    if(!file.startsWith(root+path.sep)||!types[path.extname(file)]||!fs.existsSync(file)||!fs.statSync(file).isFile()){
+    const file=path.resolve(appRoot,relative);
+    if(!file.startsWith(appRoot+path.sep)||!types[path.extname(file)]||!fs.existsSync(file)||!fs.statSync(file).isFile()){
       res.writeHead(404);return res.end();
     }
     send(fs.readFileSync(file),types[path.extname(file)]);
