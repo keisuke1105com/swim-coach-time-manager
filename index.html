@@ -1837,7 +1837,7 @@ async function mountAdminRanking(host,player,playerRecords){
       const script=document.createElement('script');
       style.rel='stylesheet';
       style.href='admin-ranking.css?v=2';
-      script.src='admin-ranking.js?v=4';
+      script.src='admin-ranking.js?v=5';
       script.onload=resolve;
       script.onerror=()=>{
         script.remove();
@@ -1874,23 +1874,8 @@ async function mountAdminRanking(host,player,playerRecords){
         return data;
       },
       async recognize(file){
-        let timeout;
-        let rejectWorker;
-        const failure=new Promise((_,reject)=>{
-          rejectWorker=reject;
-          timeout=setTimeout(()=>reject(Error('画像の読み取りがタイムアウトしました。')),90000);
-        });
-        try{
-          const result=await Promise.race([
-            ensureTesseract().then(()=>Tesseract.recognize(file,'jpn+eng',{
-              errorHandler:error=>rejectWorker(Error(String(error)))
-            })),
-            failure
-          ]);
-          return {text:result.data.text,words:result.data.words};
-        }finally{
-          clearTimeout(timeout);
-        }
+        await ensureTesseract();
+        return window.AdminRanking.recognizeImage(file,window.Tesseract);
       }
     });
   }catch(error){

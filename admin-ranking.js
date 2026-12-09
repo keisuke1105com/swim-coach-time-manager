@@ -58,7 +58,7 @@
       ...values(/^/,/^(\d{4})年度$/)])];
     const labelledDistance=unique(/^距離[:・]?/,/^(\d{2,4})m?$/,true);
     const school=unique(/^(?:学種|学校区分)[:・]?/,/^(小学|中学|高校|大学|一般)(?:校|生)?(?:[1-6]年)?$/,true);
-    const rank=label=>unique(label,/^((?:[1-9]\d{0,2}(?:,\d{3})+|\d+))位?$/).replaceAll(',','');
+    const rank=label=>unique(label,labelledRank).replaceAll(',','');
     const result={
       name:names.length===1?names[0]:'',
       athleteId:ids.length===1?ids[0]:'',
@@ -87,7 +87,15 @@
     return result;
   }
 
-  function parseProfile(words){
+  const rankDigits=/(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)/;
+  const labelledRank=new RegExp('^('+rankDigits.source+')(?:位(?:[/⁄∕]'+rankDigits.source+'人?)?)?$');
+  const profileRank=new RegExp('^('+rankDigits.source+')位(?:[/⁄∕](?:'+rankDigits.source+')?人?)?$');
+  const pointsValue=/^(\d+)pt[.]?$/i;
+  const japaneseName=/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{2,20}$/u;
+  const compactName=value=>compact(value).replace(/、/g,'');
+
+  function parseProfile(words,regions={}){
+
     const boxes=words.filter(word=>word.bbox&&compact(word.text)).map(word=>{
       const {x0,x1,y0,y1}=word.bbox;
       return {text:compact(word.text),x0,x1,y0,y1,x:(x0+x1)/2,y:(y0+y1)/2,h:y1-y0};
@@ -132,32 +140,54 @@
       const next=headerRow[i+1]?.part;
       const startLimit=part.x0+part.h*2;
       const right=next?Math.min(startLimit,next.x0-part.h):startLimit;
-      const pattern=field==='time'?/^((?:\d{1,3}:)?\d{1,2}\.\d{1,2})$/:/^(\d+)位(?:[/／]\d+人?)?$/;
+      const pattern=field==='time'?/^((?:\d{1,3}:)?\d{1,2}\.\d{1,2})$/:profileRank;
       const inColumn=value=>value.y>part.y+part.h*.55&&value.y<part.y+part.h*5&&
         value.x0>=part.x0-part.h&&value.x0<right;
-      const matches=new Map(candidates.filter(inColumn).flatMap(value=>{
+      const values=field==='time'?candidates:[...candidates,...boxes];
+      const matches=new Map(values.filter(inColumn).flatMap(value=>{
         const match=value.text.match(pattern);
-        return match?[[value.x0+':'+value.y0,match[1]]]:[];
+        return match?[[value.x0+':'+value.y0,match[1].replaceAll(',','')]]:[];
       }));
       if(field!=='time'){
         // A smaller denominator can disrupt the OCR line. Only recover an
         // explicit rank marker beside digits in the same column.
-        for(const number of boxes.filter(box=>inColumn(box)&&/^\d+$/.test(box.text))){
-          const markers=boxes.filter(marker=>/^位(?:[/／]\d+人?)?$/.test(marker.text)&&
-            (!next||marker.x1<next.x0)&&marker.x0>=number.x1-3&&marker.x0-number.x1<=Math.max(number.h,marker.h)*1.25&&
+        for(const number of boxes.filter(box=>inColumn(box)&&new RegExp('^'+rankDigits.source+'$').test(box.text))){
+          const markers=boxes.filter(marker=>/^位(?:[/⁄∕][\d,]*人?)?$/.test(marker.text)&&
+            (!next||marker.x1<next.x0)&&marker.x0>number.x0&&marker.x0-number.x1<=Math.max(number.h,marker.h)*1.25&&
+            (marker.x0>=number.x1-3||marker.x0-number.x0>=number.h)&&
             Math.min(number.y1,marker.y1)-Math.max(number.y0,marker.y0)>=Math.min(number.h,marker.h)*.6);
-          if(markers.length===1)matches.set(number.x0+':'+number.y0,number.text);
+          if(markers.length===1)matches.set(number.x0+':'+number.y0,number.text.replaceAll(',',''));
         }
       }
       if(matches.size===1)result[field]=matches.values().next().value;
+      if(matches.size===0&&field==='national_rank'){
+        regions.national_rank={x0:part.x0-part.h*.5,y0:part.y1,
+          x1:Math.min(next?.x0??Infinity,part.x1+part.h*6),y1:part.y+part.h*4.8};
+      }
     }
-    const aqua=candidates.filter(part=>/アクアPt\./i.test(part.text));
-    if(aqua.length===1){
-      const [label]=aqua;
-      const values=candidates.filter(part=>part.y>label.y&&part.y<label.y+label.h*10&&
-        part.x0>=label.x0-label.h&&part.x0<=label.x1+label.h*2)
-        .flatMap(part=>part.text.match(/^(\d+)pt$/i)?.slice(1)||[]);
-      if(values.length===1)result.aqua_points=values[0];
+    const aquaAnchors=[...all,...boxes].filter(part=>part.y>=yearHeader.y-yearHeader.h&&
+      part.y<=yearHeader.y+yearHeader.h*3&&
+      /(?:アクア(?:Pt|ポイント)|WorldAquatics)/i.test(part.text));
+    for(const world of boxes.filter(part=>/^World$/i.test(part.text)&&
+      part.y>=yearHeader.y-yearHeader.h&&part.y<=yearHeader.y+yearHeader.h*3)){
+      const aquatics=boxes.find(part=>/^Aquatics$/i.test(part.text)&&part.x0>=world.x1-2&&
+        part.x0-world.x1<=world.h&&Math.abs(part.y-world.y)<=world.h*.6);
+      if(aquatics)aquaAnchors.push({...world,x1:aquatics.x1,y1:Math.max(world.y1,aquatics.y1)});
+    }
+    const aqua=aquaAnchors.sort((a,b)=>a.x0-b.x0);
+    if(aqua.length&&aqua.every(part=>part.x0<=aqua[0].x0+yearHeader.h*10)){
+      const left=aqua[0].x0;
+      const nearby=aqua.filter(part=>part.x0-left<=yearHeader.h*3);
+      const right=Math.max(...nearby.map(part=>part.x1));
+      const bottom=Math.max(...nearby.map(part=>part.y1));
+      const unit=Math.max(yearHeader.h,...nearby.map(part=>part.h));
+      const values=new Map([...all,...boxes].filter(part=>part.y0>=bottom&&part.y<bottom+unit*10&&
+        part.x0>=left-unit&&part.x0<=right+unit*2).flatMap(part=>{
+        const value=part.text.match(pointsValue)?.[1];
+        return value?[[part.x0+':'+part.y0,value]]:[];
+      }));
+      if(values.size===1)result.aqua_points=values.values().next().value;
+      if(values.size===0)regions.aqua_points={x0:left-unit,y0:bottom,x1:right+unit*2,y1:bottom+unit*10};
     }
     const above=all.filter(part=>part.y<yearHeader.y);
     const eventText=[...new Set(above.map(part=>part.text.replace(/^[^0-9]+(?=\d+m)/i,'').replace(/[▼▾]$/,''))
@@ -174,17 +204,31 @@
     const idLabel=above.find(part=>part.text.includes('競技者番号'));
     if(idLabel){
       result.athleteId='';
+      const roman=above.filter(part=>part.x1<idLabel.x0&&part.y>idLabel.y&&
+        part.y<idLabel.y+idLabel.h*5&&/^[A-Z]{5,35}$/.test(part.text));
       const names=above.filter(part=>part.x1<idLabel.x0&&part.y>=idLabel.y-idLabel.h&&part.y-idLabel.y<part.h*2)
-        .map(part=>part.text.replace(/、/g,''))
-        .filter(name=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,20}$/u.test(name));
+        .map(part=>compactName(part.text)).filter(name=>japaneseName.test(name));
       if(names.length===1)result.name=names[0];
+      if(roman.length===1&&names.length!==1){
+        const [anchor]=roman;
+        const nameBoxes=boxes.filter(part=>part.x0>=anchor.x0-idLabel.h*.7&&part.x1<idLabel.x0&&
+          part.y1<=anchor.y0&&part.y1>=anchor.y0-idLabel.h*2&&japaneseName.test(compactName(part.text)));
+        if(nameBoxes.length===2){
+          const [first,last]=nameBoxes.sort((a,b)=>a.x0-b.x0);
+          if(first.x1<=last.x0&&Math.abs(first.y-last.y)<idLabel.h*.6&&last.x0-first.x1<=idLabel.h*3)
+            result.name=compactName(first.text+last.text);
+        }
+        if(!result.name)regions.name={x0:anchor.x0-idLabel.h*.6,y0:anchor.y0-idLabel.h*3,
+          x1:Math.min(idLabel.x0,anchor.x1+idLabel.h*4),y1:anchor.y0};
+      }
     }
     return result;
   }
 
   function parseRecognition(recognition){
     const parsed=parse(typeof recognition==='string'?recognition:recognition.text);
-    const profile=parseProfile(recognition.words||[]);
+    const regions={};
+    const profile=parseProfile(recognition.words||[],regions);
     if(!profile)return parsed;
     for(const field of fields)parsed[field]='';
     for(const [key,value] of Object.entries(profile)){
@@ -194,7 +238,99 @@
         parsed.ambiguous=true;
       }else parsed[key]=value;
     }
+    if(!parsed.ambiguous&&recognition.regionalText){
+      for(const [field,text] of Object.entries(recognition.regionalText||{})){
+        if(!regions[field]||parsed[field])continue;
+        const lines=String(text||'').split(/\r?\n/).map(compact).filter(Boolean);
+        if(field==='aqua_points'){
+          const matches=[...new Set(lines.flatMap(line=>line.match(pointsValue)?.slice(1)||[]))];
+          if(matches.length===1)parsed[field]=matches[0];
+        }
+        if(lines.length!==1)continue;
+        if(field==='national_rank')parsed[field]=lines[0].match(profileRank)?.[1].replaceAll(',','')||'';
+        if(field==='name'&&japaneseName.test(lines[0]))parsed[field]=lines[0];
+      }
+    }
     return parsed;
+  }
+
+  function profileRegions(recognition,parsed=parseRecognition(recognition)){
+    const regions={};
+    if(!parsed.ambiguous)parseProfile(recognition.words||[],regions);
+    return Object.fromEntries(Object.entries(regions).filter(([field])=>!parsed[field]));
+  }
+
+  async function recognizeImage(file,tesseract){
+    let worker;
+    let expired=false;
+    let rejectWorker;
+    let timeout;
+    const failure=new Promise((_,reject)=>{
+      rejectWorker=reject;
+      timeout=setTimeout(()=>{
+        expired=true;
+        reject(Error('画像の読み取りがタイムアウトしました。'));
+      },90000);
+    });
+    const create=async()=>{
+      const created=await tesseract.createWorker('jpn+eng',1,{
+        errorHandler:error=>rejectWorker(Error(String(error)))
+      });
+      if(expired){
+        await created.terminate();
+        return null;
+      }
+      worker=created;
+      return worker.recognize(file);
+    };
+    try{
+      const {data}=await Promise.race([create(),failure]);
+      const recognition={text:data.text,words:data.words||[]};
+      const regions=Object.entries(profileRegions(recognition));
+      if(!regions.length)return recognition;
+      const regionalText={};
+      try{
+        await Promise.race([(async()=>{
+          const dataUrl=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(reader.result);
+            reader.onerror=()=>reject(reader.error);
+            reader.readAsDataURL(file);
+          });
+          const image=await new Promise((resolve,reject)=>{
+            const loaded=new Image();
+            loaded.onload=()=>resolve(loaded);
+            loaded.onerror=reject;
+            loaded.src=dataUrl;
+          });
+          for(const [field,region] of regions){
+            if(expired)break;
+            const left=Math.max(0,Math.floor(region.x0));
+            const top=Math.max(0,Math.floor(region.y0));
+            const width=Math.min(image.naturalWidth,Math.ceil(region.x1))-left;
+            const height=Math.min(image.naturalHeight,Math.ceil(region.y1))-top;
+            if(width<=0||height<=0)continue;
+            const scale=Math.min(3,1800/Math.max(width,height));
+            const canvas=document.createElement('canvas');
+            canvas.width=Math.ceil(width*scale)+16;
+            canvas.height=Math.ceil(height*scale)+16;
+            const context=canvas.getContext('2d');
+            context.fillStyle='#fff';
+            context.fillRect(0,0,canvas.width,canvas.height);
+            context.drawImage(image,left,top,width,height,8,8,width*scale,height*scale);
+            await worker.setParameters({tessedit_pageseg_mode:field==='aqua_points'?'11':'7'});
+            const {data:retry}=await worker.recognize(canvas);
+            regionalText[field]=retry.text;
+          }
+        })(),failure]);
+      }catch{
+        // Keep the full-image result if a supplemental pass cannot finish.
+      }
+      return {...recognition,regionalText};
+    }finally{
+      clearTimeout(timeout);
+      if(worker)await worker.terminate().catch(()=>{});
+    }
   }
 
   function makePatch(draft,scope){
@@ -496,7 +632,7 @@
     reload();
   }
 
-  const api={parse,parseRecognition,makePatch,identityError,schoolFor,cards,mount};
+  const api={parse,parseRecognition,profileRegions,recognizeImage,makePatch,identityError,schoolFor,cards,mount};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.AdminRanking=api;
 })(typeof window!=='undefined'?window:globalThis);
