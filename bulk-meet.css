@@ -1,0 +1,89 @@
+#bulkMeetDialog {
+  box-sizing: border-box;
+  width: min(96vw, 1020px);
+  max-height: 92vh;
+  max-height: 92dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #ccd4df;
+  border-radius: 12px;
+}
+#bulkMeetDialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#bulkMeetDialog::backdrop { background: #14243a88; }
+#bulkMeetDialog .bulk-meet-heading, #bulkMeetDialog .bulk-meet-footer { padding: 8px 16px; background: white; }
+#bulkMeetDialog .bulk-meet-heading, #bulkMeetDialog .bulk-meet-footer > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#bulkMeetDialog h2 { margin: 0; font-size: 1.15rem; }
+#bulkMeetDialog .bulk-meet-scroll { overflow: auto; overscroll-behavior: contain; padding: 0 16px 12px; }
+#bulkMeetDialog fieldset { min-width: 0; margin: 0; padding: 0; overflow-wrap: anywhere; border: 0; }
+#bulkMeetDialog label { display: block; margin: 6px 0; }
+#bulkMeetDialog textarea, #bulkMeetDialog select, #bulkMeetDialog input:not([type=checkbox]) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  font-size: 16px;
+}
+#bulkMeetDialog button { min-height: 40px; margin: 0; padding: 5px 10px; font-size: .9rem; }
+#bulkMeetDialog button:disabled { opacity: .55; cursor: default; }
+#bulkMeetDialog .bulk-meet-footer { border-top: 1px solid #ccd4df; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+#bulkMeetStatus { margin: 0 0 4px; padding: 0; font-size: .88rem; overflow-wrap: anywhere; max-height: 7em; overflow-y: auto; }
+#bulkMeetStatus:empty { margin: 0; }
+#bulkMeetSource img { max-width: 100%; height: auto; }
+#bulkMeetInputs { background: #f2f7fb; border-radius: 8px; padding: 8px 10px; }
+#bulkMeetDialog summary { cursor: pointer; font-weight: 650; }
+.bulk-meet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 0 10px; }
+.bulk-meet-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#bulkMeetSelectionHint { margin: 0 0 6px; font-size: .88rem; }
+#bulkMeetFilters { display: flex; gap: 4px; flex-wrap: wrap; }
+#bulkMeetFilters button { background: #e8f1f8; color: #234459; }
+#bulkMeetFilters [aria-pressed=true] { background: #175885; color: white; }
+#bulkMeetFilters span, .bulk-meet-time { font-variant-numeric: tabular-nums; }
+#bulkMeetDialog .bulk-meet-check { display: flex; flex-direction: row; align-items: center; gap: 8px; width: fit-content; }
+#bulkMeetDialog .bulk-meet-check input { width: 18px; height: 18px; flex-shrink: 0; margin: 0; }
+.bulk-meet-table { width: 100%; border-collapse: collapse; font-size: .91rem; text-align: left; }
+.bulk-meet-table :is(td, th) { text-align: left; padding: 4px 6px; vertical-align: middle; }
+.bulk-meet-table thead th { background: #edf4f9; white-space: nowrap; }
+.bulk-meet-summary { border-bottom: 1px solid #e2eaf0; }
+.bulk-meet-summary :is(.bulk-meet-time, .bulk-meet-event) { white-space: nowrap; }
+#bulkMeetDialog mark, #bulkMeetDialog [data-bucket] {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 2px 5px;
+  margin: 1px 0;
+}
+#bulkMeetDialog mark { background: #ffe49d; color: #432e00; font-weight: 650; }
+#bulkMeetDialog [data-bucket] { background: #edf3f8; color: #234459; }
+#bulkMeetDialog [data-bucket="確認済み"] { background: #e4f3e9; color: #1b5431; }
+#bulkMeetDialog [data-bucket="要確認"] { background: #fff0da; color: #663e13; }
+#bulkMeetDialog .bulk-meet-detail > td { padding: 4px 8px 10px; background: #f4f8fb; }
+#bulkMeetDialog .bulk-meet-detail legend { font-size: .95rem; font-weight: bold; }
+#bulkMeetDialog .bulk-meet-detail p { margin: 0; }
+
+@media (max-width: 850px) {
+  #bulkMeetDialog .bulk-meet-heading, #bulkMeetDialog .bulk-meet-footer, #bulkMeetDialog .bulk-meet-scroll { padding-inline: 10px; }
+  .bulk-meet-table, .bulk-meet-table tbody { display: block; }
+  .bulk-meet-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .bulk-meet-summary {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    grid-template-areas: "select name time action" "select event state action" ". badges badges badges";
+    align-items: center;
+    column-gap: 5px;
+    padding: 4px 0;
+  }
+  .bulk-meet-summary :is(td, th) { padding: 0; min-width: 0; }
+  .bulk-meet-summary .bulk-meet-select { grid-area: select; }
+  .bulk-meet-summary .bulk-meet-name { grid-area: name; overflow-wrap: anywhere; }
+  .bulk-meet-summary .bulk-meet-event { grid-area: event; white-space: normal; }
+  .bulk-meet-summary .bulk-meet-time { grid-area: time; text-align: right; }
+  .bulk-meet-summary .bulk-meet-state { grid-area: state; max-width: 22ch; text-align: right; overflow-wrap: anywhere; font-size: .83rem; }
+  .bulk-meet-summary .bulk-meet-badges { grid-area: badges; }
+  .bulk-meet-summary .bulk-meet-actions { grid-area: action; }
+  .bulk-meet-summary .bulk-meet-check { min-width: 28px; min-height: 40px; justify-content: center; }
+  .bulk-meet-detail, .bulk-meet-detail > td { display: block; }
+}
