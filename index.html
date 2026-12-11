@@ -1623,8 +1623,6 @@ if(st!=null){
     : `JOまであと ${diff.toFixed(2)}秒　達成率 ${joRate.toFixed(1)}%`;
 }
 
-    const nr=getNationalRankCache(id,r.stroke,r.distance,r.course,2026);
-    const nrText=rankingStatusText(nr);
     return `
       <div class="row">
         <div class="best-stroke-info">
@@ -1633,7 +1631,7 @@ if(st!=null){
           <div><b>${r.stroke} ${r.distance}m</b><br>
           <span class="muted">${r.course}</span><br>
           <span class="muted">${joText}</span><br>
-          <span id="${rankBadgeId(id,r.stroke,r.distance,r.course)}" data-ranking-player="${videoEscape(id)}" data-stroke="${r.stroke}" data-distance="${r.distance}" data-course="${r.course}" class="${nr&&nr.found?'badge':'muted'}">${nrText}</span>
+          ${coachApproved?`<div class="admin-best-ranking" data-admin-best data-stroke="${videoEscape(r.stroke)}" data-distance="${Number(r.distance)}" data-course="${videoEscape(r.course)}">ランキングを読み込み中…</div>`:''}
           ${goalProgressMarkup(id,r.stroke,r.distance,r.course,s)}
           ${coachApproved?`<button type="button" class="small" style="margin-top:6px" onclick='openRankingImageImport(${JSON.stringify(id)},${JSON.stringify(r.stroke)},${Number(r.distance)},${JSON.stringify(r.course)})'>ランキング画像取込・履歴</button>` : ''}
           </div>
@@ -1815,9 +1813,9 @@ let trendOptions=trendKeys.map(key=>{
     </div>
   `;
   
+  const rankingHost=$('#adminRanking');
   setTimeout(() => {
   renderTrendChart(id);
-  const rankingHost=$('#adminRanking');
   if(rankingHost)mountAdminRanking(rankingHost,p,rs);
   renderPlayerLapAnalysis(id);
   renderPlayerVideoAnalyses(id);
@@ -1830,14 +1828,14 @@ async function mountAdminRanking(host,player,playerRecords){
   const epoch=authorizationEpoch;
   const authorized=()=>Boolean(session&&coachApproved&&epoch===authorizationEpoch);
   const canEdit=()=>authorized()&&shareAdmin;
-  if(!authorized())return;
+  if(!host.isConnected||!authorized())return;
   if(!adminRankingUiLoad){
     adminRankingUiLoad=new Promise((resolve,reject)=>{
       const style=document.createElement('link');
       const script=document.createElement('script');
       style.rel='stylesheet';
-      style.href='admin-ranking.css?v=2';
-      script.src='admin-ranking.js?v=5';
+      style.href='admin-ranking.css?v=3';
+      script.src='admin-ranking.js?v=6';
       script.onload=resolve;
       script.onerror=()=>{
         script.remove();
@@ -1848,6 +1846,7 @@ async function mountAdminRanking(host,player,playerRecords){
       document.head.append(style,script);
     });
   }
+  const bestNodes=[...$('#players').querySelectorAll('[data-admin-best]')];
   host.textContent='ランキング機能を読み込み中…';
   try{
     await adminRankingUiLoad;
@@ -1855,7 +1854,10 @@ async function mountAdminRanking(host,player,playerRecords){
     const events=JASF_EVENTS.flatMap(event=>event.distances.map(distance=>({stroke:event.stroke,distance:distance.m})));
     events.push({stroke:'個人メドレー',distance:100});
     AdminRanking.mount(host,{
-      player,events,records:playerRecords,
+      player,events,records:playerRecords,bestNodes,
+      readBest(scope){
+        return fetchAllRows('swimmer_admin_rankings',q=>q.match(scope).order('stroke').order('distance').order('course'));
+      },
       athleteIds(swimmer){
         const ids=parseAthleteIds([...(Array.isArray(swimmer.athlete_ids)?swimmer.athlete_ids:[]),swimmer.athlete_id,swimmer.jasf_athlete_id].join(' '));
         return [...ids,...ids.flatMap(id=>JASF_PROFILE_TO_RANKING_CODES[id]||[])].map(String);
@@ -1879,7 +1881,10 @@ async function mountAdminRanking(host,player,playerRecords){
       }
     });
   }catch(error){
-    if(host.isConnected&&authorized())host.textContent='ランキング機能を読み込めませんでした。選手詳細を開き直してください。';
+    if(host.isConnected&&authorized()){
+      host.textContent='ランキング機能を読み込めませんでした。選手詳細を開き直してください。';
+      for(const node of bestNodes)node.textContent='ランキングを読み込めませんでした。';
+    }
   }
 }
 

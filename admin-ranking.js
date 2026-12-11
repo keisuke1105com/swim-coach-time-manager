@@ -369,7 +369,54 @@
     }).join('');
   }
 
-  function mount(host,{player,events,records,read,save,loadRoster,authorize,canEdit,athleteIds,recognize}){
+  function bestRankings(nodes,read,active){
+    const eventKey=({stroke,distance,course})=>JSON.stringify([stroke,Number(distance),course]);
+    let generation=0,scope,updates;
+    function show(node,row,key){
+      node.innerHTML=`<div class="muted small">${key.ranking_year}年度 ・ ${key.school_class}${row?'':' ・ ランキング未登録'}</div>
+        <div class="admin-ranking-grid">${cards(key.school_class,row)}</div>`;
+    }
+    return {
+      async load(key){
+        if(!nodes.length)return;
+        const request=++generation;
+        const {swimmer_id,ranking_year,school_class}=key;
+        scope={swimmer_id,ranking_year,school_class};
+        updates=new Map();
+        if(!ranking_year||!schools.includes(school_class)){
+          for(const node of nodes)node.textContent='対象年度と学種を指定してください。';
+          return;
+        }
+        for(const node of nodes)node.textContent='ランキングを読み込み中…';
+        try{
+          const rows=await read(scope);
+          if(!active()||request!==generation)return;
+          const byEvent=new Map(rows.filter(row=>
+            String(row.swimmer_id)===String(swimmer_id)&&Number(row.ranking_year)===ranking_year&&row.school_class===school_class
+          ).map(row=>[eventKey(row),row]));
+          for(const node of nodes){
+            const event=eventKey(node.dataset);
+            show(node,updates.get(event)||byEvent.get(event),key);
+          }
+        }catch{
+          if(!active()||request!==generation)return;
+          for(const node of nodes){
+            const saved=updates.get(eventKey(node.dataset));
+            if(saved)show(node,saved,key);
+            else node.textContent='ランキングを読み込めませんでした。再読み込みしてください。';
+          }
+        }
+      },
+      update(key,row){
+        if(!nodes.length||!scope||!row||Object.keys(scope).some(field=>scope[field]!==key[field]))return;
+        const event=eventKey(key);
+        updates.set(event,row);
+        for(const node of nodes)if(eventKey(node.dataset)===event)show(node,row,key);
+      }
+    };
+  }
+
+  function mount(host,{player,events,records,read,save,loadRoster,authorize,canEdit,athleteIds,recognize,bestNodes=[],readBest}){
     const year=fiscalYear(new Date());
     const knownEvent=records.find(r=>events.some(e=>e.stroke===r.stroke&&e.distance===Number(r.distance))&&courses.includes(r.course));
     const eventIndex=knownEvent?events.findIndex(e=>e.stroke===knownEvent.stroke&&e.distance===Number(knownEvent.distance)):0;
@@ -406,6 +453,7 @@
       };
     };
     const active=()=>host.isConnected&&authorize();
+    const best=bestRankings(bestNodes,readBest,active);
     function show(row=null){
       find('cards').innerHTML=cards(get('school').value,row);
       const stamp=row?new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeZone:'Asia/Tokyo'}).format(new Date(row.updated_at)):'—';
@@ -426,6 +474,7 @@
       readOk=false;
       if(edit)edit.disabled=true;
       const key=scope();
+      best.load(key);
       if(!key.ranking_year||!key.school_class){
         status.textContent='対象年度と学種を指定してください。';
         return;
@@ -611,6 +660,7 @@
               const row=await save(patch);
               if(!active()||!form.isConnected)return;
               show(row);
+              best.update(key,row);
               editor.replaceChildren();
               status.textContent='ランキングを保存しました。';
             }catch(error){
