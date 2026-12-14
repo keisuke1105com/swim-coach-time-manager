@@ -231,6 +231,8 @@ body.public-themed{background:var(--public-page-background,#eef7fc)}
 <header><div class="wrap" style="padding:0"><div class="topline"><div><h1>🏊 水泳コーチ・タイム管理 ☁️</h1><small>選手・記録をクラウド共有</small></div><button id="logoutBtn" class="secondary hidden" onclick="logout()">ログアウト</button></div></div></header>
 <main class="wrap"><div id="appUpdateNotice" hidden style="background:#e7f3fb;border:1px solid #91c9ed;border-radius:14px;padding:12px;margin-bottom:12px;color:#075985;font-weight:700">✨ 新しいバージョンがあります。入力内容を保存してから更新してください。 <button type="button" style="margin-top:8px" onclick="reloadLatestApp()">🔄 最新版に更新</button></div><div id="status"></div><section id="auth"></section><section id="publicProfile" class="hidden"></section><div id="app" class="hidden"><section id="home"></section><section id="players" class="hidden"></section><section id="input" class="hidden"></section><section id="records" class="hidden"></section><section id="analysis" class="hidden"></section><section id="meets" class="hidden"></section></div></main>
 <div id="pbCelebration" class="pb-celebration" role="dialog" aria-modal="true" aria-label="自己ベストのお祝い" hidden><div class="pb-celebration-card" id="pbCelebrationContent"></div></div><nav id="tabs" class="tabs hidden"><button data-tab="home">🏠<br>ホーム</button><button data-tab="players">👥<br>選手</button><button data-tab="input">⏱️<br>入力</button><button data-tab="records">📋<br>記録</button><button data-tab="analysis">📊<br>分析</button><button data-tab="meets">📅<br>大会</button></nav>
+<link rel="stylesheet" href="aqua-points-analysis.css">
+<script src="aqua-points-analysis.js"></script>
 <link rel="stylesheet" href="venue-mode.css?v=20261116-1"><script src="lap-comparison.js?v=20261116-1"></script><script src="venue-mode.js?v=20261116-1"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="ranking-image-import.js?v=20261124-4"></script><script src="ranking-image-ui.js?v=20261124-4"></script><script src="screenshot-import.js?v=20261115-1"></script><link rel="stylesheet" href="bulk-meet.css?v=20261209-1">
 <script src="bulk-meet-results.js?v=20261209-1" defer></script><script src="bulk-meet-zip.js?v=20261209-1" defer></script><script src="bulk-meet-ui.js?v=20261209-1" defer></script><script src="authz-ui.js?v=20261124-1"></script><script src="config.js"></script><script src="data.js"></script><script src="yamanashi_2026.js"></script><script src="tokyo_sc.js"></script><script src="standard-catalog.js?v=20261107-1"></script><script src="meet-entry-pdf.js?v=20261106-1"></script><script src="meet-schedules.js?v=20261028-1"></script><script src="public-meet-schedule.js?v=20261107-1"></script><script src="meet-program-pdf.js?v=20261106-1"></script><script src="meet-timetable.js?v=20261106-2"></script><script src="meet-program-import-ui.js?v=20261106-3"></script><script src="meet-entry-import-ui.js?v=20261106-2"></script><script src="video-analysis.js?v=20261023-2"></script><script>
 let sb=null,session=null,PLAYERS=[],records=[];let shareAdmin=false,coachApproved=false,authorizationEpoch=0;let selectedPlayerId='',selectedStroke='自由形',selectedDistance=50,selectedCourse='長水路';
@@ -1327,10 +1329,10 @@ function renderAuth(){setStatus('');$('#auth').innerHTML=`<div class="card auth"
 async function login(){let email=$('#email').value.trim(),password=$('#password').value;let {error}=await sb.auth.signInWithPassword({email,password});if(error)setStatus(error.message,'error')}
 async function signup(){let email=$('#email').value.trim(),password=$('#password').value;if(password.length<6){setStatus('パスワードは6文字以上にしてください。','error');return}let {error}=await sb.auth.signUp({email,password});setStatus(error?error.message:'登録しました。メール確認後にログインし、管理者の承認をお待ちください。',error?'error':'notice')}
 async function logout(){acceptAuthSession(null);await routeAuth();const {error}=await sb.auth.signOut();if(error)setStatus('ログアウトの通信に失敗しました。画面を閉じて再ログインしてください。','error')}
-async function fetchAllRows(table,buildQuery,pageSize=1000){
+async function fetchAllRows(table,buildQuery,pageSize=1000,columns='*'){
   const all=[];
   for(let from=0;;from+=pageSize){
-    let q=sb.from(table).select('*');
+    let q=sb.from(table).select(columns);
     if(buildQuery)q=buildQuery(q);
     const {data,error}=await q.range(from,from+pageSize-1);
     if(error)throw error;
@@ -1873,6 +1875,9 @@ async function mountAdminRanking(host,player,playerRecords){
         if(!canEdit())throw Error('ランキングの保存は管理者専用です。');
         const {data,error}=await sb.rpc('save_swimmer_admin_ranking',{p_entry:patch});
         if(error)throw error;
+        if(authorized()&&!$('#analysis').classList.contains('hidden')){
+          $('#analysis-aqua-points')?.dispatchEvent(new Event('aqua-points-saved'));
+        }
         return data;
       },
       async recognize(file){
@@ -3685,6 +3690,25 @@ async function commitScreenshotReview(){
     alert(`${saved}件の保存を確認済みです。残りの処理を完了できませんでした。再確認してください。既存記録とラップは削除していません。\n${String(e.message||e)}`);
   }finally{screenshotSaving=false;const input=$('#screenshotFile');if(input)input.disabled=false;renderScreenshotRows();}
 }
+const aquaPointsFilters={year:null,gender:'',school:'',course:''};
+function mountAquaPointsAnalysis(){
+  const host=document.getElementById('analysis-aqua-points');
+  if(!host||$('#analysis').classList.contains('hidden'))return;
+  const mark=authSnapshot();
+  const authorize=()=>authCurrent(mark)&&coachApproved;
+  const today=new Date();
+  aquaPointsFilters.year??=today.getMonth()<3?today.getFullYear()-1:today.getFullYear();
+  AquaPointsAnalysis.mount(host,{
+    state:aquaPointsFilters,authorize,formatTime:fmt,
+    load(year,current){
+      return fetchAllRows('swimmer_admin_rankings',q=>{
+        if(!current())throw new Error('ランキングの取得を中止しました。');
+        return q.eq('ranking_year',year).not('aqua_points','is',null)
+          .order('swimmer_id').order('stroke').order('distance').order('course').order('school_class');
+      },1000,'swimmer_id,ranking_year,school_class,stroke,distance,course,time_seconds,aqua_points,swimmers(name,gender)');
+    }
+  });
+}
 const analysisUiState={playerId:'',events:new Set(),screenshotOpen:false,meet:'tokyo'};
 function selectAnalysisPlayer(value){
   analysisUiState.playerId=value;
@@ -4459,12 +4483,14 @@ ${racesHtml}
   const analysisRecordList=items=>items.length?items.map(r=>`<div class="row"><div><b>${analysisEscape(playerById(r.swimmer_id)?.name||'選手')}</b><br><span class="muted small">${analysisEscape(r.stroke)} ${Number(r.distance)}m・${analysisEscape(r.course)} ／ ${analysisEscape(r.record_date||'')}</span></div><b>${fmt(r.time_seconds)}</b></div>`).join(''):'<p class="muted">記録はまだありません。</p>';
   $('#analysis').innerHTML=`
     <nav class="analysis-jumps" aria-label="分析画面内の移動">
+      ${session&&coachApproved?'<button class="secondary" onclick="analysisJump(\'analysis-aqua-points\')">最高アクアPt.</button>':''}
       <button class="secondary" onclick="analysisJump('analysis-jo-ranking')">🏆 JOランキング</button>
       <button class="secondary" onclick="analysisJump('analysis-pref-ranking')">🏊 県強化ランキング</button>
       <button class="secondary" onclick="analysisJump('analysis-qualifiers')">🎖️ 大会突破者</button>
       <button class="secondary" onclick="analysisJump('analysis-personal')">📊 個人分析</button>
       <button class="secondary" onclick="analysisJump('analysis-standards')">📋 標準記録一覧</button>
     </nav>
+    ${session&&coachApproved?'<div class="card" id="analysis-aqua-points"></div>':''}
     ${StandardCatalog.cardHtml(standardCatalogData())}
     <div class="grid">
       <button type="button" class="card analysis-stat" onclick="go('records')">
@@ -4622,6 +4648,7 @@ ${lapAnalysisHtml}
     </div>
   `;
   restoreAnalysisUi();
+  mountAquaPointsAnalysis();
   StandardCatalog.mount(document.getElementById('analysis-standards'),standardCatalogData());
 }
 async function migrateLocalV3(){if(!requireSwimAdmin())return;
