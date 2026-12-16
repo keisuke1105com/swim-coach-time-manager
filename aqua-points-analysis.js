@@ -37,24 +37,41 @@
     ['course', '水路', ['両水路', '長水路', '短水路']]
   ];
 
+  const medals = {1: '🥇', 2: '🥈', 3: '🥉'};
+  const formatPoints = new Intl.NumberFormat('ja-JP');
+
   function mount(host, {state, authorize, load, formatTime}) {
     const current = () => host.isConnected && authorize();
     if (!current()) return;
     host.innerHTML = `
-      <h3>最高アクアPt.ランキング</h3>
+      <div class="aqua-hero">
+        <div>
+          <p class="aqua-kicker" lang="en">SWIM PERFORMANCE RANKING</p>
+          <h3>最高アクアPt.ランキング</h3>
+        </div>
+        <dl class="aqua-summary" aria-live="polite" aria-atomic="true">
+          <div><dt>最高アクアPt.</dt><dd data-aqua-best>—</dd></div>
+          <div><dt>登録済み選手</dt><dd data-aqua-count>—</dd></div>
+        </dl>
+      </div>
       <div class="aqua-filters">
         <label>年度<input name="year" type="number" min="1900" max="9999" required inputmode="numeric"></label>
         ${filters.map(([name, label, options]) => `<label>${label}<select name="${name}">
           ${options.map((option, index) => `<option value="${index ? option : ''}">${option}</option>`).join('')}
         </select></label>`).join('')}
       </div>
-      <p class="small muted" role="status"></p>
+      <p class="aqua-status small muted" role="status"></p>
       <button type="button" class="secondary" hidden>再読み込み</button>
+      <div class="aqua-scale" hidden><span>0</span><span data-aqua-limit></span></div>
       <ol class="aqua-results" role="list" aria-label="最高アクアPt.ランキング結果"></ol>`;
 
     const yearField = host.querySelector('[name="year"]');
     const status = host.querySelector('[role="status"]');
     const retry = host.querySelector('button');
+    const best = host.querySelector('[data-aqua-best]');
+    const count = host.querySelector('[data-aqua-count]');
+    const scale = host.querySelector('.aqua-scale');
+    const limit = host.querySelector('[data-aqua-limit]');
     const results = host.querySelector('ol');
     let loadNumber = 0;
     let rows = null;
@@ -63,15 +80,32 @@
     function display() {
       if (!current() || rows === null) return;
       const ranked = rank(rows, state);
-      status.textContent = ranked.length ? `${ranked.length}人（アクアPt.登録済み）` : '条件に一致する登録済みアクアPt.はありません。';
+      const highest = ranked[0]?.points;
+      const maximum = Math.max(1000, Math.ceil((highest ?? 0) / 100) * 100);
+      best.textContent = highest === undefined ? '—' : `${formatPoints.format(highest)} Pt.`;
+      count.textContent = `${formatPoints.format(ranked.length)}人`;
+      status.textContent = ranked.length ? '' : '条件に一致する登録済みアクアPt.はありません。';
+      scale.hidden = ranked.length === 0;
+      limit.textContent = `${formatPoints.format(maximum)} Pt.`;
+
       results.replaceChildren(...ranked.map(row => {
         const item = document.createElement('li');
-        item.innerHTML = '<span class="aqua-place"></span><div class="aqua-swimmer"><b></b><div class="small muted"></div></div><div class="aqua-score"><strong></strong><span class="small muted">登録済み</span></div>';
-        item.querySelector('.aqua-place').textContent = `${row.place}位`;
+        item.innerHTML = `
+          <span class="aqua-place"><span class="aqua-medal" aria-hidden="true" hidden></span><span class="aqua-place-label"></span></span>
+          <div class="aqua-swimmer"><b></b><div class="aqua-event"></div></div>
+          <div class="aqua-score"><strong></strong></div>
+          <div class="aqua-track" aria-hidden="true"><div class="aqua-fill"></div></div>`;
+        const medal = item.querySelector('.aqua-medal');
+        if (medals[row.place]) {
+          medal.textContent = medals[row.place];
+          medal.hidden = false;
+        }
+        item.querySelector('.aqua-place-label').textContent = `${row.place}位`;
         item.querySelector('b').textContent = row.swimmers.name;
-        item.querySelector('.aqua-swimmer div').textContent =
+        item.querySelector('.aqua-event').textContent =
           `${row.school_class}・${row.stroke} ${row.distance}m・${row.course}・${formatTime(row.time_seconds)}`;
-        item.querySelector('strong').textContent = `${row.points} Pt.`;
+        item.querySelector('strong').textContent = `${formatPoints.format(row.points)} Pt.`;
+        item.querySelector('.aqua-fill').style.width = `${row.points / maximum * 100}%`;
         return item;
       }));
     }
@@ -82,6 +116,8 @@
       rows = null;
       results.replaceChildren();
       retry.hidden = true;
+      scale.hidden = true;
+      best.textContent = count.textContent = '—';
       if (!yearField.validity.valid) {
         status.textContent = '1900〜9999の年度を入力してください。';
         return;

@@ -1,18 +1,94 @@
+#analysis-aqua-points {
+  --aqua-inset: 26px;
+  --aqua-rank-width: 48px;
+  --aqua-gap: 14px;
+  padding: 0 0 14px;
+  color: #102d4b;
+  border-color: #c8ddef;
+  overflow: clip;
+}
+.aqua-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: 22px var(--aqua-inset);
+  color: #fff;
+  background: linear-gradient(112deg, #091c39 18%, #0c315e 69%, #104986);
+}
+.aqua-kicker {
+  margin: 0 0 7px;
+  color: #9dddff;
+  font-size: .69rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+.aqua-hero h3 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(1.28rem, 2.3vw, 1.64rem);
+  line-height: 1.3;
+}
+.aqua-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.aqua-summary > div {
+  padding: 8px 13px;
+  border: 1px solid #ffffff30;
+  border-radius: 10px;
+  background: #ffffff12;
+}
+.aqua-summary dt {
+  color: #d6eaff;
+  font-size: .72rem;
+}
+.aqua-summary dd {
+  margin: 2px 0 0;
+  font-size: 1.31rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
 .aqua-filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
+  margin: 16px var(--aqua-inset) 8px;
 }
 .aqua-filters label {
   display: grid;
   gap: 4px;
   min-width: 0;
+  font-size: .78rem;
+  font-weight: 700;
 }
 .aqua-filters input, .aqua-filters select {
   width: 100%;
-  min-height: 44px;
+  height: 48px;
+  min-width: 0;
+  margin: 0;
   box-sizing: border-box;
+  border-color: #abc9e1;
+  background-color: #f8fbff;
 }
+.aqua-status, #analysis-aqua-points > button {
+  margin: 10px var(--aqua-inset);
+}
+.aqua-status:empty { margin: 0; }
+.aqua-scale {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 var(--aqua-inset) 4px calc(var(--aqua-inset) + var(--aqua-rank-width) + var(--aqua-gap));
+  color: #466583;
+  font-size: .72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.aqua-scale[hidden], .aqua-medal[hidden] { display: none; }
 .aqua-results {
   list-style: none;
   margin: 0;
@@ -20,16 +96,57 @@
 }
 .aqua-results li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--aqua-rank-width) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid #dce8f2;
+  gap: 5px var(--aqua-gap);
+  padding: 9px var(--aqua-inset) 10px;
+  border-top: 1px solid #e0eaf3;
 }
-.aqua-swimmer { overflow-wrap: anywhere; }
+.aqua-results li:nth-child(even) { background: #f5f9fe; }
+.aqua-swimmer { min-width: 0; overflow-wrap: anywhere; }
+.aqua-swimmer b { font-size: 1.13rem; line-height: 1.25; }
+.aqua-event { color: #48647e; font-size: .78rem; line-height: 1.3; }
 .aqua-place, .aqua-score { font-variant-numeric: tabular-nums; }
-.aqua-score { display: grid; justify-items: end; }
-.aqua-score strong { color: #075985; }
+.aqua-place {
+  grid-row: span 2;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: #355675;
+  font-size: .76rem;
+  font-weight: 800;
+}
+.aqua-medal { font-size: 1.36rem; line-height: 1; }
+.aqua-score {
+  color: #074c93;
+  font-size: 1.18rem;
+  line-height: 1.2;
+  text-align: right;
+}
+.aqua-track {
+  grid-column: 2 / -1;
+  height: 5px;
+  overflow: hidden;
+  background: #dce9f6;
+  border-radius: 999px;
+}
+.aqua-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1769c2, #169deb);
+}
+@media (max-width: 800px) {
+  #analysis-aqua-points { --aqua-inset: 16px; --aqua-gap: 10px; }
+  .aqua-hero { padding-block: 16px; }
+  .aqua-results li { padding-block: 7px 8px; }
+}
 @media (max-width: 600px) {
-  .aqua-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #analysis-aqua-points { --aqua-inset: 12px; --aqua-rank-width: 33px; --aqua-gap: 8px; }
+  .aqua-hero { display: grid; gap: 12px; }
+  .aqua-summary > div { padding: 7px 9px; }
+  .aqua-summary dd { font-size: 1.15rem; }
+  .aqua-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 9px; margin-top: 12px; }
+  .aqua-swimmer b { font-size: 1.04rem; }
+  .aqua-score { font-size: 1.02rem; }
+  .aqua-event { font-size: .71rem; }
 }

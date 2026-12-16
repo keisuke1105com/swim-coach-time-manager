@@ -23,7 +23,16 @@
     swimmer_id,stroke,distance,course,school_class,aqua_points,time_seconds,ranking_year,
     national_rank:353,updated_at:'2026-10-10T02:00:00Z',source:'manual'
   }));
-  const records = rankings.filter(row=>row.ranking_year===2026).map((row,i)=>({
+  const large = url.searchParams.get('sample') === 'large';
+  if (large) {
+    const podium = [1180, 1100, 1050, 1050];
+    for (let i = 0; i < 45; i++) {
+      const id = `large-${i + 1}`;
+      players.push({...players[1], id, name: `合成 選手${String(i + 1).padStart(2, '0')}`});
+      rankings.push({...rankings[4], swimmer_id:id, aqua_points:podium[i] ?? 444 - i});
+    }
+  }
+  const records = rankings.filter(row=>row.ranking_year===2026&&!row.swimmer_id.startsWith('large-')).map((row,i)=>({
     ...row,id:String(i+1),record_date:'2026-10-10',meet_name:'合成記録会',is_personal_best:true,
     laps:row.distance===100?[{distance:50,time_seconds:29.42},{distance:100,time_seconds:row.time_seconds}]:[]
   }));
@@ -111,7 +120,14 @@
     publicUrl.searchParams.set('share','12345678-1234-4234-8234-123456789abc');
     share.href=publicUrl.href;
     share.textContent='選手用公開画面';
-    bar.append(text,label,share);
+    const sample = document.createElement('a');
+    const sampleUrl = new URL(location.href);
+    sampleUrl.searchParams.delete('share');
+    if (large) sampleUrl.searchParams.delete('sample');
+    else sampleUrl.searchParams.set('sample','large');
+    sample.href = sampleUrl.href;
+    sample.textContent = large ? '基本サンプル' : '48名サンプル';
+    bar.append(text,label,share,sample);
     document.body.prepend(bar);
   });
 })();
