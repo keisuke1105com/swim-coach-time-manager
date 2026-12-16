@@ -150,3 +150,10 @@
   .aqua-score { font-size: 1.02rem; }
   .aqua-event { font-size: .71rem; }
 }
+
+#analysis-aqua-points > .aqua-toggle {
+  display: block;
+  margin: 12px auto;
+  min-height: 44px;
+}
+#analysis-aqua-points > .aqua-toggle[hidden] { display: none; }

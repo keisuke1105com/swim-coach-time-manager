@@ -63,7 +63,8 @@
       <p class="aqua-status small muted" role="status"></p>
       <button type="button" class="secondary" hidden>再読み込み</button>
       <div class="aqua-scale" hidden><span>0</span><span data-aqua-limit></span></div>
-      <ol class="aqua-results" role="list" aria-label="最高アクアPt.ランキング結果"></ol>`;
+      <ol id="aqua-ranking-results" class="aqua-results" role="list" aria-label="最高アクアPt.ランキング結果"></ol>
+      <button type="button" class="secondary aqua-toggle" aria-controls="aqua-ranking-results" aria-expanded="false" hidden></button>`;
 
     const yearField = host.querySelector('[name="year"]');
     const status = host.querySelector('[role="status"]');
@@ -73,6 +74,25 @@
     const scale = host.querySelector('.aqua-scale');
     const limit = host.querySelector('[data-aqua-limit]');
     const results = host.querySelector('ol');
+    const toggle = host.querySelector('.aqua-toggle');
+    let remaining = [];
+
+    function setExpanded(expanded) {
+      if (expanded) results.append(...remaining);
+      else remaining.forEach(item => item.remove());
+      toggle.hidden = remaining.length === 0;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded
+        ? `折りたたむ（${remaining.length}人） ▲`
+        : `残り${remaining.length}人を表示 ▼`;
+    }
+    toggle.addEventListener('click', () => {
+      if (!current()) return;
+      const expanding = toggle.getAttribute('aria-expanded') !== 'true';
+      setExpanded(expanding);
+      if (!expanding) toggle.scrollIntoView({block: 'nearest'});
+    });
+
     let loadNumber = 0;
     let rows = null;
     yearField.value = state.year;
@@ -88,7 +108,7 @@
       scale.hidden = ranked.length === 0;
       limit.textContent = `${formatPoints.format(maximum)} Pt.`;
 
-      results.replaceChildren(...ranked.map(row => {
+      const items = ranked.map(row => {
         const item = document.createElement('li');
         item.innerHTML = `
           <span class="aqua-place"><span class="aqua-medal" aria-hidden="true" hidden></span><span class="aqua-place-label"></span></span>
@@ -107,7 +127,11 @@
         item.querySelector('strong').textContent = `${formatPoints.format(row.points)} Pt.`;
         item.querySelector('.aqua-fill').style.width = `${row.points / maximum * 100}%`;
         return item;
-      }));
+      });
+      const firstHidden = ranked.findIndex(row => row.place > 3);
+      remaining = firstHidden < 0 ? [] : items.splice(firstHidden);
+      results.replaceChildren(...items);
+      setExpanded(false);
     }
 
     async function refresh() {
@@ -115,6 +139,8 @@
       const request = ++loadNumber;
       rows = null;
       results.replaceChildren();
+      remaining = [];
+      setExpanded(false);
       retry.hidden = true;
       scale.hidden = true;
       best.textContent = count.textContent = '—';
