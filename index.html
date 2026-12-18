@@ -234,7 +234,7 @@ body.public-themed{background:var(--public-page-background,#eef7fc)}
 <link rel="stylesheet" href="aqua-points-analysis.css?v=3">
 <script src="aqua-points-analysis.js?v=3"></script>
 <link rel="stylesheet" href="venue-mode.css?v=20261116-1"><script src="lap-comparison.js?v=20261116-1"></script><script src="venue-mode.js?v=20261116-1"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="ranking-image-import.js?v=20261124-4"></script><script src="ranking-image-ui.js?v=20261124-4"></script><script src="screenshot-import.js?v=20261115-1"></script><link rel="stylesheet" href="bulk-meet.css?v=20261209-1">
-<script src="bulk-meet-results.js?v=20261209-1" defer></script><script src="bulk-meet-zip.js?v=20261209-1" defer></script><script src="bulk-meet-ui.js?v=20261209-1" defer></script><script src="authz-ui.js?v=20261124-1"></script><script src="config.js"></script><script src="data.js"></script><script src="yamanashi_2026.js"></script><script src="tokyo_sc.js"></script><script src="standard-catalog.js?v=20261107-1"></script><script src="meet-entry-pdf.js?v=20261106-1"></script><script src="meet-schedules.js?v=20261028-1"></script><script src="public-meet-schedule.js?v=20261107-1"></script><script src="meet-program-pdf.js?v=20261106-1"></script><script src="meet-timetable.js?v=20261106-2"></script><script src="meet-program-import-ui.js?v=20261106-3"></script><script src="meet-entry-import-ui.js?v=20261106-2"></script><script src="video-analysis.js?v=20261023-2"></script><script>
+<script src="bulk-meet-results.js?v=20261209-1" defer></script><script src="bulk-meet-zip.js?v=20261209-1" defer></script><script src="bulk-meet-ui.js?v=20261209-1" defer></script><script src="authz-ui.js?v=20261218-1"></script><script src="config.js"></script><script src="data.js"></script><script src="yamanashi_2026.js"></script><script src="tokyo_sc.js"></script><script src="standard-catalog.js?v=20261107-1"></script><script src="meet-entry-pdf.js?v=20261106-1"></script><script src="meet-schedules.js?v=20261028-1"></script><script src="public-meet-schedule.js?v=20261107-1"></script><script src="meet-program-pdf.js?v=20261106-1"></script><script src="meet-timetable.js?v=20261106-2"></script><script src="meet-program-import-ui.js?v=20261106-3"></script><script src="meet-entry-import-ui.js?v=20261106-2"></script><script src="video-analysis.js?v=20261023-2"></script><script>
 let sb=null,session=null,PLAYERS=[],records=[];let shareAdmin=false,coachApproved=false,authorizationEpoch=0;let selectedPlayerId='',selectedStroke='自由形',selectedDistance=50,selectedCourse='長水路';
 const VIEW_STATE_KEY='swimCloudViewState';
 function saveViewState(tab,playerId=''){try{localStorage.setItem(VIEW_STATE_KEY,JSON.stringify({tab,playerId,ts:Date.now()}))}catch(e){}}
@@ -1829,7 +1829,13 @@ let adminRankingUiLoad;
 async function mountAdminRanking(host,player,playerRecords){
   const epoch=authorizationEpoch;
   const authorized=()=>Boolean(session&&coachApproved&&epoch===authorizationEpoch);
-  const canEdit=()=>authorized()&&shareAdmin;
+  const hasPermission=async()=>{
+    if(!authorized())return false;
+    const result=await sb.rpc('can_edit_swim_ranking');
+    return authorized()&&!result.error&&result.data===true;
+  };
+  const editable=await hasPermission().catch(()=>false);
+  const canEdit=()=>authorized()&&editable;
   if(!host.isConnected||!authorized())return;
   if(!adminRankingUiLoad){
     adminRankingUiLoad=new Promise((resolve,reject)=>{
@@ -1872,7 +1878,7 @@ async function mountAdminRanking(host,player,playerRecords){
         return data;
       },
       async save(patch){
-        if(!canEdit())throw Error('ランキングの保存は管理者専用です。');
+        if(!canEdit()||!await hasPermission())throw Error('編集権限を確認できません。再読み込みしてください。');
         const {data,error}=await sb.rpc('save_swimmer_admin_ranking',{p_entry:patch});
         if(error)throw error;
         if(authorized()&&!$('#analysis').classList.contains('hidden')){
@@ -1881,7 +1887,9 @@ async function mountAdminRanking(host,player,playerRecords){
         return data;
       },
       async recognize(file){
+        if(!canEdit()||!await hasPermission())throw Error('編集権限を確認できません。再読み込みしてください。');
         await ensureTesseract();
+        if(!canEdit())throw Error('利用者が変更されました。');
         return window.AdminRanking.recognizeImage(file,window.Tesseract);
       }
     });
